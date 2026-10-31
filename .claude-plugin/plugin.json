@@ -1,7 +1,7 @@
 {
   "name": "fxtwitter",
   "description": "Read X/Twitter posts, unroll threads, fetch user profiles, download media, and extract text from images via OCR. Post and profile responses persist in SQLite without expiry; refresh is optional.",
-  "version": "1.1.0",
+  "version": "1.0.1+local.sqlite-cache",
   "author": {
     "name": "wcfcarolina13"
   },

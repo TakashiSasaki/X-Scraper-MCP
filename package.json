@@ -1,6 +1,6 @@
 {
   "name": "fxtwitter-mcp",
-  "version": "1.1.0",
+  "version": "1.0.0+local.sqlite-cache",
   "description": "MCP server for reading X/Twitter posts and threads via FxTwitter API",
   "type": "module",
   "main": "src/index.ts",

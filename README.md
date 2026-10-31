@@ -192,9 +192,17 @@ expiry, refresh, error handling, request coalescing, shared thread entries, and
 server restarts. The bundle is regenerated from source, rather than using the
 upstream bundle unchanged.
 
-Source checkouts report `1.1.0+local.<commit>[.dirty]` in `--version`, MCP
-`serverInfo.version`, and startup diagnostics. A source archive without Git
-metadata reports `1.1.0+local.archive`.
+The numeric version is the upstream base version. This fork is based on
+[upstream commit `6a6f7ae`](https://github.com/wcfcarolina13/X-Scraper-MCP/commit/6a6f7ae3ac75d1647bd0f61b12acae3da13a6b04),
+whose MCP/package version is `1.0.0` and whose plugin manifests use `1.0.1`.
+Source metadata therefore uses `1.0.0+local.sqlite-cache` for the npm package
+and `1.0.1+local.sqlite-cache` for the plugin manifests.
+
+At runtime, source checkouts report `1.0.0+local.<commit>[.dirty]` in `--version`,
+MCP `serverInfo.version`, and startup diagnostics. The suffix identifies the
+actual fork commit, with `.dirty` for uncommitted changes. A source archive
+without Git metadata reports `1.0.0+local.archive`. When adopting a new upstream
+version, update the numeric base to match that upstream version.
 
 ## How It Works
 

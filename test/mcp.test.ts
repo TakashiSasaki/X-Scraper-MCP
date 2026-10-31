@@ -42,7 +42,7 @@ for (const artifact of ["index.js", "index.cjs"]) {
       return (result.content as Array<{ type: string; text: string }>).filter(item => item.type === "text").map(item => item.text).join("\n");
     };
 
-    assert.match(client.getServerVersion()!.version, /^1\.1\.0\+local\.[a-f0-9]{12}(\.dirty)?$/);
+    assert.match(client.getServerVersion()!.version, /^1\.0\.0\+local\.[a-f0-9]{12}(\.dirty)?$/);
     const tools = (await client.listTools()).tools;
     assert.deepEqual(tools.map(tool => tool.name), ["read_tweet", "read_thread", "read_user", "download_media", "analyze_media"]);
     for (const tool of tools.filter(tool => tool.name !== "analyze_media")) assert(tool.inputSchema.properties?.refresh);
@@ -87,6 +87,6 @@ for (const artifact of ["index.js", "index.cjs"]) {
 test("both entrypoints expose the fork revision with --version", () => {
   for (const artifact of ["index.js", "index.cjs"]) {
     const version = execFileSync(process.execPath, [join(root, "dist", artifact), "--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
-    assert.match(version, /^1\.1\.0\+local\.[a-f0-9]{12}(\.dirty)?$/);
+    assert.match(version, /^1\.0\.0\+local\.[a-f0-9]{12}(\.dirty)?$/);
   }
 });
