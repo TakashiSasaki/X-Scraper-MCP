@@ -1,11 +1,11 @@
 {
   "name": "fxtwitter",
-  "description": "Read X/Twitter posts, unroll threads, fetch user profiles, download media, and extract text from images via OCR.",
-  "version": "1.0.1",
+  "description": "Read X/Twitter posts, unroll threads, fetch user profiles, download media, and extract text from images via OCR. Post and profile responses persist in SQLite without expiry; refresh is optional.",
+  "version": "1.1.0",
   "author": {
     "name": "wcfcarolina13"
   },
-  "repository": "https://github.com/wcfcarolina13/X-Scraper-MCP",
+  "repository": "https://github.com/TakashiSasaki/X-Scraper-MCP",
   "license": "MIT",
   "keywords": ["twitter", "x", "social-media", "threads", "ocr", "media"]
 }

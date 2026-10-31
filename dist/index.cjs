@@ -2981,7 +2981,7 @@ var require_compile = __commonJS({
       const schOrFunc = root.refs[ref];
       if (schOrFunc)
         return schOrFunc;
-      let _sch = resolve.call(this, root, ref);
+      let _sch = resolve2.call(this, root, ref);
       if (_sch === void 0) {
         const schema = (_a2 = root.localRefs) === null || _a2 === void 0 ? void 0 : _a2[ref];
         const { schemaId } = this.opts;
@@ -3008,7 +3008,7 @@ var require_compile = __commonJS({
     function sameSchemaEnv(s1, s2) {
       return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
     }
-    function resolve(root, ref) {
+    function resolve2(root, ref) {
       let sch;
       while (typeof (sch = this.refs[ref]) == "string")
         ref = sch;
@@ -3583,7 +3583,7 @@ var require_fast_uri = __commonJS({
       }
       return uri;
     }
-    function resolve(baseURI, relativeURI, options) {
+    function resolve2(baseURI, relativeURI, options) {
       const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
       const resolved = resolveComponent(parse3(baseURI, schemelessOptions), parse3(relativeURI, schemelessOptions), schemelessOptions, true);
       schemelessOptions.skipEscape = true;
@@ -3810,7 +3810,7 @@ var require_fast_uri = __commonJS({
     var fastUri = {
       SCHEMES,
       normalize,
-      resolve,
+      resolve: resolve2,
       resolveComponent,
       equal,
       serialize,
@@ -6905,7 +6905,7 @@ var require_runtime = __commonJS({
         return { __await: arg };
       };
       function AsyncIterator(generator, PromiseImpl) {
-        function invoke(method, arg, resolve, reject) {
+        function invoke(method, arg, resolve2, reject) {
           var record2 = tryCatch(generator[method], generator, arg);
           if (record2.type === "throw") {
             reject(record2.arg);
@@ -6914,24 +6914,24 @@ var require_runtime = __commonJS({
             var value = result.value;
             if (value && typeof value === "object" && hasOwn.call(value, "__await")) {
               return PromiseImpl.resolve(value.__await).then(function(value2) {
-                invoke("next", value2, resolve, reject);
+                invoke("next", value2, resolve2, reject);
               }, function(err) {
-                invoke("throw", err, resolve, reject);
+                invoke("throw", err, resolve2, reject);
               });
             }
             return PromiseImpl.resolve(value).then(function(unwrapped) {
               result.value = unwrapped;
-              resolve(result);
+              resolve2(result);
             }, function(error48) {
-              return invoke("throw", error48, resolve, reject);
+              return invoke("throw", error48, resolve2, reject);
             });
           }
         }
         var previousPromise;
         function enqueue(method, arg) {
           function callInvokeWithMethodAndArg() {
-            return new PromiseImpl(function(resolve, reject) {
-              invoke(method, arg, resolve, reject);
+            return new PromiseImpl(function(resolve2, reject) {
+              invoke(method, arg, resolve2, reject);
             });
           }
           return previousPromise = // If enqueue has been called before, then we want to wait until
@@ -7389,13 +7389,13 @@ var require_createScheduler = __commonJS({
           }
         }
       };
-      const queue = (action, payload) => new Promise((resolve, reject) => {
+      const queue = (action, payload) => new Promise((resolve2, reject) => {
         const job = createJob({ action, payload });
         jobQueue.push(async (w) => {
           jobQueue.shift();
           runningWorkers[w.id] = job;
           try {
-            resolve(await w[action].apply(exports2, [...payload, job.id]));
+            resolve2(await w[action].apply(exports2, [...payload, job.id]));
           } catch (err) {
             reject(err);
           } finally {
@@ -9617,7 +9617,7 @@ var require_lib2 = __commonJS({
       let accum = [];
       let accumBytes = 0;
       let abort = false;
-      return new Body.Promise(function(resolve, reject) {
+      return new Body.Promise(function(resolve2, reject) {
         let resTimeout;
         if (_this4.timeout) {
           resTimeout = setTimeout(function() {
@@ -9651,7 +9651,7 @@ var require_lib2 = __commonJS({
           }
           clearTimeout(resTimeout);
           try {
-            resolve(Buffer.concat(accum, accumBytes));
+            resolve2(Buffer.concat(accum, accumBytes));
           } catch (err) {
             reject(new FetchError(`Could not create Buffer from response body for ${_this4.url}: ${err.message}`, "system", err));
           }
@@ -10326,7 +10326,7 @@ var require_lib2 = __commonJS({
         throw new Error("native promise missing, set fetch.Promise to your favorite alternative");
       }
       Body.Promise = fetch2.Promise;
-      return new fetch2.Promise(function(resolve, reject) {
+      return new fetch2.Promise(function(resolve2, reject) {
         const request = new Request(url2, opts);
         const options = getNodeRequestOptions(request);
         const send = (options.protocol === "https:" ? https : http).request;
@@ -10459,7 +10459,7 @@ var require_lib2 = __commonJS({
                   requestOpts.body = void 0;
                   requestOpts.headers.delete("content-length");
                 }
-                resolve(fetch2(new Request(locationURL, requestOpts)));
+                resolve2(fetch2(new Request(locationURL, requestOpts)));
                 finalize2();
                 return;
             }
@@ -10480,7 +10480,7 @@ var require_lib2 = __commonJS({
           const codings = headers.get("Content-Encoding");
           if (!request.compress || request.method === "HEAD" || codings === null || res.statusCode === 204 || res.statusCode === 304) {
             response = new Response(body, response_options);
-            resolve(response);
+            resolve2(response);
             return;
           }
           const zlibOptions = {
@@ -10490,7 +10490,7 @@ var require_lib2 = __commonJS({
           if (codings == "gzip" || codings == "x-gzip") {
             body = body.pipe(zlib.createGunzip(zlibOptions));
             response = new Response(body, response_options);
-            resolve(response);
+            resolve2(response);
             return;
           }
           if (codings == "deflate" || codings == "x-deflate") {
@@ -10502,12 +10502,12 @@ var require_lib2 = __commonJS({
                 body = body.pipe(zlib.createInflateRaw());
               }
               response = new Response(body, response_options);
-              resolve(response);
+              resolve2(response);
             });
             raw.on("end", function() {
               if (!response) {
                 response = new Response(body, response_options);
-                resolve(response);
+                resolve2(response);
               }
             });
             return;
@@ -10515,11 +10515,11 @@ var require_lib2 = __commonJS({
           if (codings == "br" && typeof zlib.createBrotliDecompress === "function") {
             body = body.pipe(zlib.createBrotliDecompress());
             response = new Response(body, response_options);
-            resolve(response);
+            resolve2(response);
             return;
           }
           response = new Response(body, response_options);
-          resolve(response);
+          resolve2(response);
         });
         writeToStream(req, request);
       });
@@ -10680,8 +10680,8 @@ var require_createWorker = __commonJS({
       const lstmOnlyCore = [OEM.DEFAULT, OEM.LSTM_ONLY].includes(oem) && !options.legacyCore;
       let workerResReject;
       let workerResResolve;
-      const workerRes = new Promise((resolve, reject) => {
-        workerResResolve = resolve;
+      const workerRes = new Promise((resolve2, reject) => {
+        workerResResolve = resolve2;
         workerResReject = reject;
       });
       const workerError = (event) => {
@@ -10690,10 +10690,10 @@ var require_createWorker = __commonJS({
       let worker = spawnWorker(options);
       worker.onerror = workerError;
       workerCounter += 1;
-      const startJob = ({ id: jobId, action, payload }) => new Promise((resolve, reject) => {
+      const startJob = ({ id: jobId, action, payload }) => new Promise((resolve2, reject) => {
         log(`[${id}]: Start ${jobId}, action=${action}`);
         const promiseId = `${action}-${jobId}`;
-        promises[promiseId] = { resolve, reject };
+        promises[promiseId] = { resolve: resolve2, reject };
         send(worker, {
           workerId: id,
           jobId,
@@ -32191,7 +32191,7 @@ var Protocol = class {
           return;
         }
         const pollInterval = task2.pollInterval ?? this._options?.defaultTaskPollInterval ?? 1e3;
-        await new Promise((resolve) => setTimeout(resolve, pollInterval));
+        await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
         options?.signal?.throwIfAborted();
       }
     } catch (error48) {
@@ -32208,7 +32208,7 @@ var Protocol = class {
    */
   request(request, resultSchema, options) {
     const { relatedRequestId, resumptionToken, onresumptiontoken, task, relatedTask } = options ?? {};
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       const earlyReject = (error48) => {
         reject(error48);
       };
@@ -32286,7 +32286,7 @@ var Protocol = class {
           if (!parseResult.success) {
             reject(parseResult.error);
           } else {
-            resolve(parseResult.data);
+            resolve2(parseResult.data);
           }
         } catch (error48) {
           reject(error48);
@@ -32547,12 +32547,12 @@ var Protocol = class {
       }
     } catch {
     }
-    return new Promise((resolve, reject) => {
+    return new Promise((resolve2, reject) => {
       if (signal.aborted) {
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
         return;
       }
-      const timeoutId = setTimeout(resolve, interval);
+      const timeoutId = setTimeout(resolve2, interval);
       signal.addEventListener("abort", () => {
         clearTimeout(timeoutId);
         reject(new McpError(ErrorCode.InvalidRequest, "Request cancelled"));
@@ -33511,7 +33511,7 @@ var McpServer = class {
     let task = createTaskResult.task;
     const pollInterval = task.pollInterval ?? 5e3;
     while (task.status !== "completed" && task.status !== "failed" && task.status !== "cancelled") {
-      await new Promise((resolve) => setTimeout(resolve, pollInterval));
+      await new Promise((resolve2) => setTimeout(resolve2, pollInterval));
       const updatedTask = await extra.taskStore.getTask(taskId);
       if (!updatedTask) {
         throw new McpError(ErrorCode.InternalError, `Task ${taskId} not found during polling`);
@@ -34154,12 +34154,12 @@ var StdioServerTransport = class {
     this.onclose?.();
   }
   send(message) {
-    return new Promise((resolve) => {
+    return new Promise((resolve2) => {
       const json2 = serializeMessage(message);
       if (this._stdout.write(json2)) {
-        resolve();
+        resolve2();
       } else {
-        this._stdout.once("drain", resolve);
+        this._stdout.once("drain", resolve2);
       }
     });
   }
@@ -34167,9 +34167,181 @@ var StdioServerTransport = class {
 
 // src/index.ts
 var import_promises = require("node:fs/promises");
-var import_node_path = require("node:path");
+var import_node_path3 = require("node:path");
 var import_tesseract = __toESM(require_src(), 1);
+
+// src/api.ts
 var API_BASE = "https://api.fxtwitter.com";
+function isRecord(value) {
+  return typeof value === "object" && value !== null;
+}
+var FxTwitterClient = class {
+  constructor(cache2, fetchImpl = fetch) {
+    this.cache = cache2;
+    this.fetchImpl = fetchImpl;
+  }
+  async request(path) {
+    const response = await this.fetchImpl(`${API_BASE}${path}`, { signal: AbortSignal.timeout(3e4) });
+    if (!response.ok) throw new Error(`FxTwitter API returned ${response.status}: ${response.statusText}`);
+    return response.json();
+  }
+  async fetchTweet(username, tweetId, refresh = false) {
+    const result = await this.cache.getOrFetch(
+      "tweet",
+      tweetId,
+      () => this.request(`/${encodeURIComponent(username)}/status/${encodeURIComponent(tweetId)}`),
+      (value) => isRecord(value) && value.code === 200 && isRecord(value.tweet) && value.tweet.id === tweetId && typeof value.tweet.text === "string" && isRecord(value.tweet.author) && typeof value.tweet.author.screen_name === "string" && typeof value.tweet.author.name === "string",
+      refresh
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
+  async fetchUser(username, refresh = false) {
+    const key = username.trim().toLowerCase();
+    const result = await this.cache.getOrFetch(
+      "user",
+      key,
+      () => this.request(`/${encodeURIComponent(key)}`),
+      (value) => isRecord(value) && value.code === 200 && isRecord(value.user) && typeof value.user.screen_name === "string" && value.user.screen_name.toLowerCase() === key && typeof value.user.name === "string",
+      refresh
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
+};
+
+// src/cache.ts
+var import_node_fs = require("node:fs");
+var import_node_os = require("node:os");
+var import_node_path = require("node:path");
+var import_node_sqlite = require("node:sqlite");
+function defaultCachePath(env = process.env) {
+  return env.X_SCRAPER_CACHE_DB || (0, import_node_path.join)(env.XDG_CACHE_HOME || (0, import_node_path.join)((0, import_node_os.homedir)(), ".cache"), "x-scraper-mcp", "responses.sqlite3");
+}
+var SqliteCache = class {
+  constructor(path = defaultCachePath(), options = {}) {
+    this.path = path;
+    this.now = options.now ?? Date.now;
+    this.warn = options.warn ?? ((message) => console.error(message));
+    try {
+      if (path !== ":memory:") (0, import_node_fs.mkdirSync)((0, import_node_path.dirname)(path), { recursive: true, mode: 448 });
+      this.db = new import_node_sqlite.DatabaseSync(path);
+      this.db.exec(`
+        PRAGMA busy_timeout = 5000;
+        PRAGMA journal_mode = WAL;
+        CREATE TABLE IF NOT EXISTS response_cache (
+          kind TEXT NOT NULL,
+          cache_key TEXT NOT NULL,
+          body TEXT NOT NULL,
+          fetched_at INTEGER NOT NULL,
+          PRIMARY KEY (kind, cache_key)
+        ) STRICT;
+      `);
+    } catch (error48) {
+      this.close();
+      this.report("open", error48);
+    }
+  }
+  db;
+  pending = /* @__PURE__ */ new Map();
+  warnings = /* @__PURE__ */ new Set();
+  now;
+  warn;
+  get enabled() {
+    return this.db !== void 0;
+  }
+  report(operation, error48) {
+    if (this.warnings.has(operation)) return;
+    this.warnings.add(operation);
+    this.warn(`SQLite cache ${operation} failed; continuing without that cache operation: ${error48}`);
+  }
+  read(kind, key, accept) {
+    if (!this.db) return;
+    try {
+      const row = this.db.prepare("SELECT body, fetched_at FROM response_cache WHERE kind = ? AND cache_key = ?").get(kind, key);
+      if (!row) return;
+      let value;
+      try {
+        value = JSON.parse(row.body);
+      } catch {
+      }
+      if (accept(value) && typeof row.fetched_at === "number" && Number.isSafeInteger(row.fetched_at) && Number.isFinite(new Date(row.fetched_at).getTime())) {
+        return { value, cached: true, fetchedAt: row.fetched_at };
+      }
+      this.db.prepare("DELETE FROM response_cache WHERE kind = ? AND cache_key = ?").run(kind, key);
+    } catch (error48) {
+      this.report("read", error48);
+    }
+  }
+  write(kind, key, value, fetchedAt) {
+    if (!this.db) return;
+    try {
+      this.db.prepare(`
+        INSERT INTO response_cache (kind, cache_key, body, fetched_at) VALUES (?, ?, ?, ?)
+        ON CONFLICT(kind, cache_key) DO UPDATE SET body = excluded.body, fetched_at = excluded.fetched_at
+      `).run(kind, key, JSON.stringify(value), fetchedAt);
+    } catch (error48) {
+      this.report("write", error48);
+    }
+  }
+  async getOrFetch(kind, key, fetchValue, accept, refresh = false) {
+    if (!refresh) {
+      const saved = this.read(kind, key, accept);
+      if (saved) return saved;
+    }
+    const pendingKey = JSON.stringify([kind, key]);
+    const existing = this.pending.get(pendingKey);
+    if (existing) return existing;
+    const request = (async () => {
+      const value = await fetchValue();
+      const fetchedAt = this.now();
+      if (accept(value)) this.write(kind, key, value, fetchedAt);
+      return { value, cached: false, fetchedAt };
+    })();
+    this.pending.set(pendingKey, request);
+    try {
+      return await request;
+    } finally {
+      this.pending.delete(pendingKey);
+    }
+  }
+  close() {
+    this.db?.close();
+    this.db = void 0;
+  }
+};
+function formatCacheInfo(info) {
+  return `
+
+*Data fetched: ${new Date(info.fetchedAt).toISOString()} (${info.cached ? "saved response" : "upstream response"}). Saved data has no expiry; use refresh=true to fetch again.*`;
+}
+
+// src/version.ts
+var import_node_child_process = require("node:child_process");
+var import_node_fs2 = require("node:fs");
+var import_node_path2 = require("node:path");
+function serverVersion() {
+  const root = (0, import_node_path2.resolve)((0, import_node_path2.dirname)(process.argv[1]), "..");
+  const { version: version2 } = JSON.parse((0, import_node_fs2.readFileSync)((0, import_node_path2.join)(root, "package.json"), "utf8"));
+  const base = version2.split("+")[0];
+  try {
+    const git = (...args) => (0, import_node_child_process.execFileSync)("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+    if ((0, import_node_fs2.realpathSync)(git("rev-parse", "--show-toplevel")) !== (0, import_node_fs2.realpathSync)(root)) throw new Error("Not a source checkout");
+    const sha = git("rev-parse", "--short=12", "HEAD");
+    const dirty = git("status", "--porcelain", "--untracked-files=normal") !== "";
+    return `${base}+local.${sha}${dirty ? ".dirty" : ""}`;
+  } catch {
+    return `${base}+local.archive`;
+  }
+}
+
+// src/index.ts
+var VERSION = serverVersion();
+if (process.argv.includes("--version") || process.argv.includes("-v")) {
+  console.log(VERSION);
+  process.exit(0);
+}
+var cache = new SqliteCache();
+var api = new FxTwitterClient(cache);
+process.on("exit", () => cache.close());
 function parseTweetUrl(input) {
   if (/^\d+$/.test(input.trim())) {
     return { username: "i", tweetId: input.trim() };
@@ -34186,6 +34358,7 @@ function parseTweetUrl(input) {
   return null;
 }
 function parseUserUrl(input) {
+  input = input.trim();
   if (input.startsWith("@")) return input.slice(1);
   if (/^\w+$/.test(input.trim())) return input.trim();
   const match = input.match(
@@ -34193,22 +34366,8 @@ function parseUserUrl(input) {
   );
   return match ? match[1] : null;
 }
-async function fetchTweet(username, tweetId) {
-  const url2 = `${API_BASE}/${username}/status/${tweetId}`;
-  const res = await fetch(url2);
-  if (!res.ok) {
-    throw new Error(`FxTwitter API returned ${res.status}: ${res.statusText}`);
-  }
-  return res.json();
-}
-async function fetchUser(username) {
-  const url2 = `${API_BASE}/${username}`;
-  const res = await fetch(url2);
-  if (!res.ok) {
-    throw new Error(`FxTwitter API returned ${res.status}: ${res.statusText}`);
-  }
-  return res.json();
-}
+var fetchTweet = (username, tweetId, refresh = false) => api.fetchTweet(username, tweetId, refresh);
+var fetchUser = (username, refresh = false) => api.fetchUser(username, refresh);
 async function fetchThreadChildrenViaSyndication(screenName, conversationRootId) {
   try {
     const url2 = `https://syndication.twitter.com/srv/timeline-profile/screen-name/${screenName}`;
@@ -34460,15 +34619,16 @@ function formatUser(user) {
 }
 var server = new McpServer({
   name: "fxtwitter",
-  version: "1.0.0"
+  version: VERSION
 });
 server.tool(
   "read_tweet",
-  "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com, fxtwitter.com) or just a tweet ID.",
+  "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com, fxtwitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
   {
-    url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)")
+    url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+    refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry.")
   },
-  async ({ url: url2 }) => {
+  async ({ url: url2, refresh }) => {
     const parsed = parseTweetUrl(url2);
     if (!parsed) {
       return {
@@ -34477,7 +34637,7 @@ server.tool(
       };
     }
     try {
-      const data = await fetchTweet(parsed.username, parsed.tweetId);
+      const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
       if (data.code !== 200 || !data.tweet) {
         return {
           content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
@@ -34485,7 +34645,7 @@ server.tool(
         };
       }
       return {
-        content: [{ type: "text", text: formatTweet(data.tweet) }]
+        content: [{ type: "text", text: formatTweet(data.tweet) + formatCacheInfo(data.cache) }]
       };
     } catch (err) {
       return {
@@ -34503,14 +34663,17 @@ USAGE MODES:
 1. Single URL (any tweet in the thread) \u2014 walks up to the root, then tries to discover children via syndication timeline.
 2. Multiple URLs \u2014 provide several tweet URLs from the thread (comma or newline separated). All will be fetched, deduped, and ordered chronologically. Best results when you include the LAST tweet URL.
 
+Post data is saved without expiry; set refresh=true for current data. Thread child discovery is always requested live.
+
 TIP: If you have the first tweet of a thread and it says "1/\u2193", try providing the URL of the LAST tweet in the thread for best results (the tool walks upward perfectly). You can also provide multiple URLs.`,
   {
     urls: external_exports3.string().describe(
       "One or more X/Twitter URLs or tweet IDs, separated by commas or newlines. E.g. 'https://x.com/user/status/111, https://x.com/user/status/222' or just a single URL."
     ),
-    max_tweets: external_exports3.number().optional().default(50).describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)")
+    max_tweets: external_exports3.number().optional().default(50).describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)"),
+    refresh: external_exports3.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data.")
   },
-  async ({ urls, max_tweets }) => {
+  async ({ urls, max_tweets, refresh }) => {
     const parsedUrls = parseMultipleUrls(urls);
     if (parsedUrls.length === 0) {
       return {
@@ -34523,9 +34686,9 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
       for (const p of parsedUrls) {
         if (fetchedTweets.has(p.tweetId)) continue;
         try {
-          const data = await fetchTweet(p.username, p.tweetId);
+          const data = await fetchTweet(p.username, p.tweetId, refresh);
           if (data.code === 200 && data.tweet) {
-            fetchedTweets.set(data.tweet.id, data.tweet);
+            fetchedTweets.set(data.tweet.id, { ...data.tweet, cache: data.cache });
           }
         } catch {
         }
@@ -34547,12 +34710,14 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
           try {
             const parentData = await fetchTweet(
               current.replying_to || authorScreenName,
-              current.replying_to_status
+              current.replying_to_status,
+              refresh
             );
             if (parentData.code !== 200 || !parentData.tweet) break;
             if (parentData.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) break;
-            fetchedTweets.set(parentData.tweet.id, parentData.tweet);
-            current = parentData.tweet;
+            const parent = { ...parentData.tweet, cache: parentData.cache };
+            fetchedTweets.set(parent.id, parent);
+            current = parent;
           } catch {
             break;
           }
@@ -34574,11 +34739,11 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
           if (fetchedTweets.has(candidateId)) continue;
           if (fetchedTweets.size >= max_tweets) break;
           try {
-            const data = await fetchTweet(authorScreenName, candidateId);
+            const data = await fetchTweet(authorScreenName, candidateId, refresh);
             if (data.code !== 200 || !data.tweet) continue;
             if (data.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) continue;
             if (data.tweet.replying_to_status && fetchedTweets.has(data.tweet.replying_to_status)) {
-              fetchedTweets.set(data.tweet.id, data.tweet);
+              fetchedTweets.set(data.tweet.id, { ...data.tweet, cache: data.cache });
             }
           } catch {
             continue;
@@ -34599,7 +34764,7 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
             type: "text",
             text: `# Single Tweet
 
-${formatTweet(tweet)}${hint}`
+${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           }]
         };
       }
@@ -34610,7 +34775,7 @@ ${formatTweet(tweet)}${hint}`
       parts.push("---");
       parts.push("");
       for (let i = 0; i < threadTweets.length; i++) {
-        parts.push(formatTweet(threadTweets[i], i));
+        parts.push(formatTweet(threadTweets[i], i) + formatCacheInfo(threadTweets[i].cache));
         parts.push("");
         parts.push("---");
         parts.push("");
@@ -34635,11 +34800,12 @@ ${formatTweet(tweet)}${hint}`
 );
 server.tool(
   "read_user",
-  "Fetch an X/Twitter user profile. Accepts a URL, @handle, or plain username.",
+  "Fetch an X/Twitter user profile. Accepts a URL, @handle, or plain username. Profiles are saved without expiry; set refresh=true for current data.",
   {
-    user: external_exports3.string().describe("X/Twitter profile URL, @handle, or username")
+    user: external_exports3.string().describe("X/Twitter profile URL, @handle, or username"),
+    refresh: external_exports3.boolean().optional().default(false).describe("Fetch the current profile instead of the saved profile without expiry.")
   },
-  async ({ user }) => {
+  async ({ user, refresh }) => {
     const username = parseUserUrl(user);
     if (!username) {
       return {
@@ -34648,7 +34814,7 @@ server.tool(
       };
     }
     try {
-      const data = await fetchUser(username);
+      const data = await fetchUser(username, refresh);
       if (data.code !== 200 || !data.user) {
         return {
           content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
@@ -34656,7 +34822,7 @@ server.tool(
         };
       }
       return {
-        content: [{ type: "text", text: formatUser(data.user) }]
+        content: [{ type: "text", text: formatUser(data.user) + formatCacheInfo(data.cache) }]
       };
     } catch (err) {
       return {
@@ -34678,9 +34844,10 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
   {
     url: external_exports3.string().describe("X/Twitter URL or tweet ID"),
     output_dir: external_exports3.string().describe("Directory to save media files (will be created if it doesn't exist)"),
-    media_type: external_exports3.enum(["images", "videos", "all"]).optional().default("all").describe("Which media types to download (default: all)")
+    media_type: external_exports3.enum(["images", "videos", "all"]).optional().default("all").describe("Which media types to download (default: all)"),
+    refresh: external_exports3.boolean().optional().default(false).describe("Refresh the saved tweet metadata before downloading. Media files are always downloaded.")
   },
-  async ({ url: url2, output_dir, media_type }) => {
+  async ({ url: url2, output_dir, media_type, refresh }) => {
     const parsed = parseTweetUrl(url2);
     if (!parsed) {
       return {
@@ -34689,7 +34856,7 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
       };
     }
     try {
-      const data = await fetchTweet(parsed.username, parsed.tweetId);
+      const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
       if (data.code !== 200 || !data.tweet) {
         return {
           content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
@@ -34744,7 +34911,7 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
             continue;
           }
           const buffer = Buffer.from(await res.arrayBuffer());
-          let ext = (0, import_node_path.extname)(new URL(item.sourceUrl).pathname).split("?")[0];
+          let ext = (0, import_node_path3.extname)(new URL(item.sourceUrl).pathname).split("?")[0];
           if (!ext) {
             const ct = res.headers.get("content-type") || "";
             if (ct.includes("jpeg") || ct.includes("jpg")) ext = ".jpg";
@@ -34755,7 +34922,7 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
             else ext = item.type === "photo" ? ".jpg" : ".mp4";
           }
           const filename = `${tweet.id}_${idx}${ext}`;
-          const filepath = (0, import_node_path.join)(output_dir, filename);
+          const filepath = (0, import_node_path3.join)(output_dir, filename);
           await (0, import_promises.writeFile)(filepath, buffer);
           results.push({
             path: filepath,
@@ -34899,7 +35066,7 @@ No text detected in this image.`
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("FxTwitter MCP server running on stdio");
+  console.error(`FxTwitter MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
 main().catch((err) => {
   console.error("Fatal error:", err);

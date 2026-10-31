@@ -26,3 +26,9 @@ npm-debug.log*
 
 # TypeScript incremental compilation
 *.tsbuildinfo
+
+# Runtime SQLite cache
+*.sqlite3
+*.sqlite3-*
+*.sqlite
+*.sqlite-*

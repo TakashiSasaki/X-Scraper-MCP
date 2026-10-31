@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { test } from "node:test";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
+
+const root = fileURLToPath(new URL("../", import.meta.url));
+const author = { id: "1", screen_name: "alice", name: "Alice", description: "A profile", joined: "2020", followers: 12, following: 1, tweets: 2, likes: 3, protected: false, url: "https://x.com/alice" };
+const post = (id: string, parent: string | null) => ({ id, text: `post ${id}`, author, replies: 1, likes: 2, retweets: 3, views: 4, created_at: "2020", created_timestamp: Number(id), replying_to: parent ? "alice" : null, replying_to_status: parent, source: "fixture", url: `https://x.com/alice/status/${id}` });
+
+for (const artifact of ["index.js", "index.cjs"]) {
+  test(`MCP ${artifact}: shared cache, thread refresh, errors, and persistence across server restart`, { timeout: 30_000 }, async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "x-mcp-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const feedPath = join(dir, "feed.json");
+    const requestsPath = join(dir, "requests.txt");
+    const feed = { tweets: { "10": post("10", null), "11": post("11", "10") }, user: author };
+    writeFileSync(feedPath, JSON.stringify(feed));
+    writeFileSync(requestsPath, "");
+    const requests = () => readFileSync(requestsPath, "utf8").trim().split("\n").filter(Boolean);
+    const apiRequests = () => requests().filter(url => url.includes("api.fxtwitter.com"));
+    const open = async () => {
+      const client = new Client({ name: "cache-regression", version: "1.0.0" });
+      const transport = new StdioClientTransport({
+        command: process.execPath,
+        args: ["--import", join(root, "test/fixtures/upstream.mjs"), join(root, "dist", artifact)],
+        env: { PATH: process.env.PATH!, X_SCRAPER_CACHE_DB: join(dir, "responses.sqlite3"), X_SCRAPER_TEST_FEED: feedPath, X_SCRAPER_TEST_REQUESTS: requestsPath },
+        stderr: "pipe",
+      });
+      await client.connect(transport);
+      return client;
+    };
+    let client = await open();
+    t.after(async () => client.close());
+    const call = async (name: string, args: Record<string, unknown>, expectError = false) => {
+      const result = await client.callTool({ name, arguments: args });
+      assert.equal(Boolean(result.isError), expectError);
+      return (result.content as Array<{ type: string; text: string }>).filter(item => item.type === "text").map(item => item.text).join("\n");
+    };
+
+    assert.match(client.getServerVersion()!.version, /^1\.1\.0\+local\.[a-f0-9]{12}(\.dirty)?$/);
+    const tools = (await client.listTools()).tools;
+    assert.deepEqual(tools.map(tool => tool.name), ["read_tweet", "read_thread", "read_user", "download_media", "analyze_media"]);
+    for (const tool of tools.filter(tool => tool.name !== "analyze_media")) assert(tool.inputSchema.properties?.refresh);
+
+    assert.match(await call("read_tweet", { url: "https://x.com/alice/status/10" }), /upstream response/);
+    assert.match(await call("read_tweet", { url: "10" }), /saved response/);
+    assert.equal(apiRequests().length, 1);
+    await call("read_user", { user: " @ALICE " });
+    assert.match(await call("read_user", { user: "https://x.com/alice" }), /saved response/);
+    assert.equal(apiRequests().length, 2);
+
+    assert.match(await call("read_thread", { urls: "https://x.com/alice/status/11" }), /2 tweets/);
+    assert.equal(apiRequests().length, 3); // only the missing child was fetched
+    const before = requests().length;
+    const storedThread = await call("read_thread", { urls: "https://x.com/alice/status/10" });
+    assert.equal((storedThread.match(/saved response/g) || []).length, 2);
+    assert.equal(apiRequests().length, 3);
+    assert.equal(requests().length, before + 1); // child discovery remains live
+    await call("read_thread", { urls: "11", refresh: true });
+    assert.equal(apiRequests().length, 5); // both child and parent refresh
+    await call("download_media", { url: "10", output_dir: join(dir, "media") });
+    assert.equal(apiRequests().length, 5); // tweet metadata shares the cache
+    await call("read_tweet", { url: "invalid" }, true);
+    await call("read_tweet", { url: "404" }, true);
+    await call("read_tweet", { url: "404" }, true);
+    assert.equal(apiRequests().length, 7); // error responses weren't saved
+
+    await client.close();
+    client = await open();
+    assert.match(await call("read_tweet", { url: "10" }), /saved response/);
+    assert.match(await call("read_user", { user: "alice" }), /saved response/);
+    assert.equal(apiRequests().length, 7);
+    feed.tweets["10"].text = "updated post";
+    writeFileSync(feedPath, JSON.stringify(feed));
+    assert.doesNotMatch(await call("read_tweet", { url: "10" }), /updated post/);
+    assert.match(await call("read_tweet", { url: "10", refresh: true }), /updated post/);
+    assert.match(await call("read_tweet", { url: "10" }), /updated post/);
+    assert.equal(apiRequests().length, 8);
+  });
+}
+
+test("both entrypoints expose the fork revision with --version", () => {
+  for (const artifact of ["index.js", "index.cjs"]) {
+    const version = execFileSync(process.execPath, [join(root, "dist", artifact), "--version"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    assert.match(version, /^1\.1\.0\+local\.[a-f0-9]{12}(\.dirty)?$/);
+  }
+});

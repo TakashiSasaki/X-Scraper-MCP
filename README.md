@@ -1,5 +1,10 @@
 # X-Scraper-MCP
 
+This fork adds a **persistent SQLite cache with no expiry** to the
+[upstream X-Scraper-MCP](https://github.com/wcfcarolina13/X-Scraper-MCP).
+Post and profile data is reused across tool calls and server restarts.
+Set `refresh: true` to fetch again and replace a saved response.
+
 An MCP (Model Context Protocol) server that reads X/Twitter posts, threads, and user profiles — directly inside Claude Code, Cursor, or any MCP-compatible client.
 
 No Twitter API key required. No third-party services. No ads.
@@ -30,15 +35,16 @@ All tools accept any X/Twitter URL format:
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 22.13+ (uses the built-in `node:sqlite` module)
 - npm
 
 ### Install
 
 ```bash
-git clone https://github.com/wcfcarolina13/X-Scraper-MCP.git
+git clone https://github.com/TakashiSasaki/X-Scraper-MCP.git
 cd X-Scraper-MCP
-npm install
+npm ci
+npm run build
 ```
 
 ### Configure in Claude Code
@@ -109,6 +115,86 @@ read_thread("https://x.com/user/status/111")
 # Multiple URLs for guaranteed coverage
 read_thread("https://x.com/user/status/111, https://x.com/user/status/222, https://x.com/user/status/333")
 ```
+
+## SQLite Cache
+
+Successful FxTwitter post and profile responses are stored as JSON in SQLite.
+There is **no TTL, automatic expiry, or automatic eviction**. The fetched time is
+included in readable tool results so saved engagement counts and profile details
+are not confused with a new retrieval.
+
+- Posts are keyed by post ID, so a bare ID and different URL/handle formats share one entry.
+- Profiles are keyed by a lowercase handle.
+- `read_tweet`, `read_thread`, and `download_media` share saved post data.
+- `read_user` reuses saved profile data.
+- Thread results are rebuilt on each call; child discovery via syndication is
+  always requested live, so saving posts does not freeze the list of replies.
+- Image/video files and OCR results are not stored in the response cache.
+- Concurrent requests for one missing item share one upstream request within
+  the server process. SQLite WAL and a busy timeout support other connections.
+- HTTP errors, API errors, malformed JSON, and responses whose identity does not
+  match the requested item are not cached.
+
+### Refresh saved data
+
+The optional `refresh` parameter defaults to `false` and is available on
+`read_tweet`, `read_thread`, `read_user`, and `download_media`:
+
+```json
+{"url": "https://x.com/jack/status/20", "refresh": true}
+```
+
+For `read_thread`, use `urls` instead of `url`; `refresh: true` applies to every
+post fetched for that thread, including ancestors and discovered children.
+For `read_user`, use `user`. For `download_media`, refresh applies to tweet
+metadata; the media files are still downloaded each time.
+
+A failed refresh reports the upstream failure; it does not silently return saved
+data as a fresh result. The previous successful entry remains available to later
+calls with `refresh: false`.
+
+### Storage
+
+The default file is `$XDG_CACHE_HOME/x-scraper-mcp/responses.sqlite3`, or
+`~/.cache/x-scraper-mcp/responses.sqlite3` when `XDG_CACHE_HOME` is unset.
+Set `X_SCRAPER_CACHE_DB` to an absolute file path to use another database:
+
+```json
+{
+  "mcpServers": {
+    "fxtwitter": {
+      "command": "node",
+      "args": ["/path/to/X-Scraper-MCP/dist/index.js"],
+      "env": {"X_SCRAPER_CACHE_DB": "/path/to/private-cache/responses.sqlite3"}
+    }
+  }
+}
+```
+
+SQLite is embedded; no database service or native npm add-on is needed. Node 22
+may print an experimental SQLite notice to stderr, which leaves MCP stdout clean.
+Cache I/O failures emit a warning to stderr and allow upstream retrieval to
+continue. Runtime databases and SQLite sidecar files are ignored by Git.
+To reset all saved data manually, stop the server before removing the database
+and any `-wal` / `-shm` sidecars. The next start creates an empty cache.
+
+### Validation and version
+
+```bash
+npm ci
+npm run check
+node dist/index.js --version
+```
+
+`npm run check` builds both the TypeScript entrypoint and the bundled plugin,
+then runs offline unit and MCP protocol tests. Tests verify persistence without
+expiry, refresh, error handling, request coalescing, shared thread entries, and
+server restarts. The bundle is regenerated from source, rather than using the
+upstream bundle unchanged.
+
+Source checkouts report `1.1.0+local.<commit>[.dirty]` in `--version`, MCP
+`serverInfo.version`, and startup diagnostics. A source archive without Git
+metadata reports `1.1.0+local.archive`.
 
 ## How It Works
 

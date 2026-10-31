@@ -7,146 +7,19 @@ import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, extname } from "node:path";
 import Tesseract from "tesseract.js";
 
-const API_BASE = "https://api.fxtwitter.com";
+import { FxTwitterClient } from "./api.js";
+import { SqliteCache, formatCacheInfo, type CacheInfo } from "./cache.js";
+import { serverVersion } from "./version.js";
+import type { FxTweetAuthor, FxTweet, FxArticle, FxArticleEntity } from "./types.js";
 
-// ── Types ──────────────────────────────────────────────────────────────────
-
-interface FxTweetAuthor {
-  id: string;
-  name: string;
-  screen_name: string;
-  avatar_url: string;
-  description: string;
-  location: string;
-  url: string;
-  followers: number;
-  following: number;
-  joined: string;
-  likes: number;
-  tweets: number;
-  protected: boolean;
-  website?: { url: string; display_url: string };
+const VERSION = serverVersion();
+if (process.argv.includes("--version") || process.argv.includes("-v")) {
+  console.log(VERSION);
+  process.exit(0);
 }
-
-interface FxTweetMedia {
-  photos?: Array<{ url: string; width: number; height: number }>;
-  videos?: Array<{
-    url: string;
-    thumbnail_url: string;
-    width: number;
-    height: number;
-    type: string;
-  }>;
-}
-
-interface FxTweetPollChoice {
-  label: string;
-  count: number;
-  percentage: number;
-}
-
-interface FxTweetRawText {
-  text: string;
-  facets?: Array<{
-    type: string;
-    indices: [number, number];
-    original: string;
-    replacement: string;
-    display: string;
-  }>;
-}
-
-interface FxArticleBlock {
-  key: string;
-  text: string;
-  type: string; // "unstyled" | "header-one" | "header-two" | "header-three" | "atomic" | "ordered-list-item" | "unordered-list-item" | "blockquote"
-  inlineStyleRanges: Array<{ offset: number; length: number; style: string }>;
-  entityRanges: Array<{ key: number; offset: number; length: number }>;
-  data: Record<string, unknown>;
-}
-
-interface FxArticleEntityMedia {
-  localMediaId: string;
-  mediaCategory: string;
-  mediaId: string;
-}
-
-interface FxArticleEntity {
-  key: string;
-  value: {
-    type: string; // "MEDIA" | "LINK"
-    mutability: string;
-    data: {
-      url?: string;
-      mediaItems?: FxArticleEntityMedia[];
-      entityKey?: string;
-    };
-  };
-}
-
-interface FxArticle {
-  id: string;
-  title: string;
-  preview_text: string;
-  created_at: string;
-  modified_at: string;
-  cover_media?: {
-    media_info?: {
-      original_img_url?: string;
-      original_img_width?: number;
-      original_img_height?: number;
-    };
-  };
-  content?: {
-    blocks: FxArticleBlock[];
-    entityMap: FxArticleEntity[];
-  };
-  media_entities?: Array<{
-    media_id: string;
-    media_info?: {
-      original_img_url?: string;
-      original_img_width?: number;
-      original_img_height?: number;
-    };
-  }>;
-}
-
-interface FxTweet {
-  id: string;
-  url: string;
-  text: string;
-  raw_text?: FxTweetRawText;
-  author: FxTweetAuthor;
-  replies: number;
-  retweets: number;
-  likes: number;
-  bookmarks?: number;
-  views: number | null;
-  created_at: string;
-  created_timestamp: number;
-  lang: string;
-  replying_to: string | null;
-  replying_to_status: string | null;
-  source: string;
-  media?: FxTweetMedia;
-  quote?: FxTweet;
-  poll?: { choices: FxTweetPollChoice[]; total_votes: number; ends_at: string };
-  is_note_tweet?: boolean;
-  community_note?: { text: string } | null;
-  article?: FxArticle | null;
-}
-
-interface FxTweetResponse {
-  code: number;
-  message: string;
-  tweet: FxTweet | null;
-}
-
-interface FxUserResponse {
-  code: number;
-  message: string;
-  user: FxTweetAuthor | null;
-}
+const cache = new SqliteCache();
+const api = new FxTwitterClient(cache);
+process.on("exit", () => cache.close());
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 
@@ -177,6 +50,7 @@ function parseTweetUrl(input: string): { username: string; tweetId: string } | n
  * Extract username from various X/Twitter profile URL formats.
  */
 function parseUserUrl(input: string): string | null {
+  input = input.trim();
   // If it starts with @, strip it
   if (input.startsWith("@")) return input.slice(1);
 
@@ -189,23 +63,8 @@ function parseUserUrl(input: string): string | null {
   return match ? match[1] : null;
 }
 
-async function fetchTweet(username: string, tweetId: string): Promise<FxTweetResponse> {
-  const url = `${API_BASE}/${username}/status/${tweetId}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`FxTwitter API returned ${res.status}: ${res.statusText}`);
-  }
-  return res.json() as Promise<FxTweetResponse>;
-}
-
-async function fetchUser(username: string): Promise<FxUserResponse> {
-  const url = `${API_BASE}/${username}`;
-  const res = await fetch(url);
-  if (!res.ok) {
-    throw new Error(`FxTwitter API returned ${res.status}: ${res.statusText}`);
-  }
-  return res.json() as Promise<FxUserResponse>;
-}
+const fetchTweet = (username: string, tweetId: string, refresh = false) => api.fetchTweet(username, tweetId, refresh);
+const fetchUser = (username: string, refresh = false) => api.fetchUser(username, refresh);
 
 /**
  * Fetch the syndication embed timeline for a user and extract tweet IDs
@@ -535,18 +394,19 @@ function formatUser(user: FxTweetAuthor): string {
 
 const server = new McpServer({
   name: "fxtwitter",
-  version: "1.0.0",
+  version: VERSION,
 });
 
 // ── read_tweet ─────────────────────────────────────────────────────────────
 
 server.tool(
   "read_tweet",
-  "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com, fxtwitter.com) or just a tweet ID.",
+  "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com, fxtwitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
   {
     url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+    refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry."),
   },
-  async ({ url }) => {
+  async ({ url, refresh }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
       return {
@@ -556,7 +416,7 @@ server.tool(
     }
 
     try {
-      const data = await fetchTweet(parsed.username, parsed.tweetId);
+      const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
       if (data.code !== 200 || !data.tweet) {
         return {
           content: [{ type: "text" as const, text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
@@ -564,7 +424,7 @@ server.tool(
         };
       }
       return {
-        content: [{ type: "text" as const, text: formatTweet(data.tweet) }],
+        content: [{ type: "text" as const, text: formatTweet(data.tweet) + formatCacheInfo(data.cache) }],
       };
     } catch (err) {
       return {
@@ -585,6 +445,8 @@ USAGE MODES:
 1. Single URL (any tweet in the thread) — walks up to the root, then tries to discover children via syndication timeline.
 2. Multiple URLs — provide several tweet URLs from the thread (comma or newline separated). All will be fetched, deduped, and ordered chronologically. Best results when you include the LAST tweet URL.
 
+Post data is saved without expiry; set refresh=true for current data. Thread child discovery is always requested live.
+
 TIP: If you have the first tweet of a thread and it says "1/↓", try providing the URL of the LAST tweet in the thread for best results (the tool walks upward perfectly). You can also provide multiple URLs.`,
   {
     urls: z.string().describe(
@@ -596,8 +458,9 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
       .optional()
       .default(50)
       .describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)"),
+    refresh: z.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data."),
   },
-  async ({ urls, max_tweets }) => {
+  async ({ urls, max_tweets, refresh }) => {
     const parsedUrls = parseMultipleUrls(urls);
     if (parsedUrls.length === 0) {
       return {
@@ -608,14 +471,14 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
 
     try {
       // Fetch all explicitly provided tweets
-      const fetchedTweets = new Map<string, FxTweet>();
+      const fetchedTweets = new Map<string, FxTweet & { cache: CacheInfo }>();
 
       for (const p of parsedUrls) {
         if (fetchedTweets.has(p.tweetId)) continue;
         try {
-          const data = await fetchTweet(p.username, p.tweetId);
+          const data = await fetchTweet(p.username, p.tweetId, refresh);
           if (data.code === 200 && data.tweet) {
-            fetchedTweets.set(data.tweet.id, data.tweet);
+            fetchedTweets.set(data.tweet.id, { ...data.tweet, cache: data.cache });
           }
         } catch {
           // Skip failed fetches
@@ -643,13 +506,15 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
           try {
             const parentData = await fetchTweet(
               current.replying_to || authorScreenName,
-              current.replying_to_status
+              current.replying_to_status,
+              refresh,
             );
             if (parentData.code !== 200 || !parentData.tweet) break;
             // Only follow self-replies (same author = thread)
             if (parentData.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) break;
-            fetchedTweets.set(parentData.tweet.id, parentData.tweet);
-            current = parentData.tweet;
+            const parent = { ...parentData.tweet, cache: parentData.cache };
+            fetchedTweets.set(parent.id, parent);
+            current = parent;
           } catch {
             break;
           }
@@ -676,13 +541,13 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
           if (fetchedTweets.has(candidateId)) continue;
           if (fetchedTweets.size >= max_tweets) break;
           try {
-            const data = await fetchTweet(authorScreenName, candidateId);
+            const data = await fetchTweet(authorScreenName, candidateId, refresh);
             if (data.code !== 200 || !data.tweet) continue;
             // Must be same author
             if (data.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) continue;
             // Must be a reply to something already in our thread (self-reply chain)
             if (data.tweet.replying_to_status && fetchedTweets.has(data.tweet.replying_to_status)) {
-              fetchedTweets.set(data.tweet.id, data.tweet);
+              fetchedTweets.set(data.tweet.id, { ...data.tweet, cache: data.cache });
             }
           } catch {
             continue;
@@ -706,7 +571,7 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
         return {
           content: [{
             type: "text" as const,
-            text: `# Single Tweet\n\n${formatTweet(tweet)}${hint}`,
+            text: `# Single Tweet\n\n${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`,
           }],
         };
       }
@@ -720,7 +585,7 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
       parts.push("");
 
       for (let i = 0; i < threadTweets.length; i++) {
-        parts.push(formatTweet(threadTweets[i], i));
+        parts.push(formatTweet(threadTweets[i], i) + formatCacheInfo(threadTweets[i].cache));
         parts.push("");
         parts.push("---");
         parts.push("");
@@ -752,11 +617,12 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
 
 server.tool(
   "read_user",
-  "Fetch an X/Twitter user profile. Accepts a URL, @handle, or plain username.",
+  "Fetch an X/Twitter user profile. Accepts a URL, @handle, or plain username. Profiles are saved without expiry; set refresh=true for current data.",
   {
     user: z.string().describe("X/Twitter profile URL, @handle, or username"),
+    refresh: z.boolean().optional().default(false).describe("Fetch the current profile instead of the saved profile without expiry."),
   },
-  async ({ user }) => {
+  async ({ user, refresh }) => {
     const username = parseUserUrl(user);
     if (!username) {
       return {
@@ -766,7 +632,7 @@ server.tool(
     }
 
     try {
-      const data = await fetchUser(username);
+      const data = await fetchUser(username, refresh);
       if (data.code !== 200 || !data.user) {
         return {
           content: [{ type: "text" as const, text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
@@ -774,7 +640,7 @@ server.tool(
         };
       }
       return {
-        content: [{ type: "text" as const, text: formatUser(data.user) }],
+        content: [{ type: "text" as const, text: formatUser(data.user) + formatCacheInfo(data.cache) }],
       };
     } catch (err) {
       return {
@@ -804,8 +670,9 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
       .optional()
       .default("all")
       .describe("Which media types to download (default: all)"),
+    refresh: z.boolean().optional().default(false).describe("Refresh the saved tweet metadata before downloading. Media files are always downloaded."),
   },
-  async ({ url, output_dir, media_type }) => {
+  async ({ url, output_dir, media_type, refresh }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
       return {
@@ -815,7 +682,7 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
     }
 
     try {
-      const data = await fetchTweet(parsed.username, parsed.tweetId);
+      const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
       if (data.code !== 200 || !data.tweet) {
         return {
           content: [{ type: "text" as const, text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
@@ -1073,7 +940,7 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error("FxTwitter MCP server running on stdio");
+  console.error(`FxTwitter MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
 
 main().catch((err) => {
