@@ -46,6 +46,13 @@ for (const artifact of ["index.js", "index.cjs"]) {
     const tools = (await client.listTools()).tools;
     assert.deepEqual(tools.map(tool => tool.name), ["read_tweet", "read_thread", "read_user", "download_media", "analyze_media"]);
     for (const tool of tools.filter(tool => tool.name !== "analyze_media")) assert(tool.inputSchema.properties?.refresh);
+    for (const tool of tools) {
+      assert.deepEqual(tool.annotations, {
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: true,
+      });
+    }
 
     assert.match(await call("read_tweet", { url: "https://x.com/alice/status/10" }), /upstream response/);
     assert.match(await call("read_tweet", { url: "10" }), /saved response/);

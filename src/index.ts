@@ -404,6 +404,11 @@ function createServer(): McpServer {
 }
 
 function registerTools(server: McpServer) {
+  const READ_ONLY = {
+    readOnlyHint: true,
+    destructiveHint: false,
+    openWorldHint: true,
+  };
 // ── read_tweet ─────────────────────────────────────────────────────────────
 
 server.tool(
@@ -413,6 +418,7 @@ server.tool(
     url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
     refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry."),
   },
+  READ_ONLY,
   async ({ url, refresh }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
@@ -467,6 +473,7 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
       .describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)"),
     refresh: z.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data."),
   },
+  READ_ONLY,
   async ({ urls, max_tweets, refresh }) => {
     const parsedUrls = parseMultipleUrls(urls);
     if (parsedUrls.length === 0) {
@@ -629,6 +636,7 @@ server.tool(
     user: z.string().describe("X/Twitter profile URL, @handle, or username"),
     refresh: z.boolean().optional().default(false).describe("Fetch the current profile instead of the saved profile without expiry."),
   },
+  READ_ONLY,
   async ({ user, refresh }) => {
     const username = parseUserUrl(user);
     if (!username) {
@@ -679,6 +687,7 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
       .describe("Which media types to download (default: all)"),
     refresh: z.boolean().optional().default(false).describe("Refresh the saved tweet metadata before downloading. Media files are always downloaded."),
   },
+  READ_ONLY,
   async ({ url, output_dir, media_type, refresh }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
@@ -861,6 +870,7 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
         "Tesseract language code (default: eng). Examples: eng, fra, deu, spa, chi_sim, jpn"
       ),
   },
+  READ_ONLY,
   async ({ image, lang }) => {
     try {
       let imageInput: string | Buffer;

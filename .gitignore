@@ -32,3 +32,4 @@ npm-debug.log*
 *.sqlite3-*
 *.sqlite
 *.sqlite-*
+*.traineddata
