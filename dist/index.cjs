@@ -4148,8 +4148,8 @@ var require_core = __commonJS({
             return this;
           }
           case "object": {
-            const cacheKey = schemaKeyRef;
-            this._cache.delete(cacheKey);
+            const cacheKey2 = schemaKeyRef;
+            this._cache.delete(cacheKey2);
             let id = schemaKeyRef[this.opts.schemaId];
             if (id) {
               id = (0, resolve_1.normalizeId)(id);
@@ -9341,10 +9341,10 @@ var require_lib2 = __commonJS({
     var whatwgUrl = _interopDefault(require_public_api());
     var https = _interopDefault(require("https"));
     var zlib = _interopDefault(require("zlib"));
-    var Readable = Stream.Readable;
+    var Readable2 = Stream.Readable;
     var BUFFER = /* @__PURE__ */ Symbol("buffer");
     var TYPE = /* @__PURE__ */ Symbol("type");
-    var Blob = class _Blob {
+    var Blob2 = class _Blob {
       constructor() {
         this[TYPE] = "";
         const blobParts = arguments[0];
@@ -9393,7 +9393,7 @@ var require_lib2 = __commonJS({
         return Promise.resolve(ab);
       }
       stream() {
-        const readable = new Readable();
+        const readable = new Readable2();
         readable._read = function() {
         };
         readable.push(this[BUFFER]);
@@ -9430,12 +9430,12 @@ var require_lib2 = __commonJS({
         return blob;
       }
     };
-    Object.defineProperties(Blob.prototype, {
+    Object.defineProperties(Blob2.prototype, {
       size: { enumerable: true },
       type: { enumerable: true },
       slice: { enumerable: true }
     });
-    Object.defineProperty(Blob.prototype, Symbol.toStringTag, {
+    Object.defineProperty(Blob2.prototype, Symbol.toStringTag, {
       value: "Blob",
       writable: false,
       enumerable: false,
@@ -9521,7 +9521,7 @@ var require_lib2 = __commonJS({
         return consumeBody.call(this).then(function(buf) {
           return Object.assign(
             // Prevent copying
-            new Blob([], {
+            new Blob2([], {
               type: ct.toLowerCase()
             }),
             {
@@ -9799,7 +9799,7 @@ var require_lib2 = __commonJS({
       return void 0;
     }
     var MAP = /* @__PURE__ */ Symbol("map");
-    var Headers = class _Headers {
+    var Headers2 = class _Headers {
       /**
        * Headers class
        *
@@ -9977,14 +9977,14 @@ var require_lib2 = __commonJS({
         return createHeadersIterator(this, "key+value");
       }
     };
-    Headers.prototype.entries = Headers.prototype[Symbol.iterator];
-    Object.defineProperty(Headers.prototype, Symbol.toStringTag, {
+    Headers2.prototype.entries = Headers2.prototype[Symbol.iterator];
+    Object.defineProperty(Headers2.prototype, Symbol.toStringTag, {
       value: "Headers",
       writable: false,
       enumerable: false,
       configurable: true
     });
-    Object.defineProperties(Headers.prototype, {
+    Object.defineProperties(Headers2.prototype, {
       get: { enumerable: true },
       forEach: { enumerable: true },
       set: { enumerable: true },
@@ -10053,7 +10053,7 @@ var require_lib2 = __commonJS({
       return obj;
     }
     function createHeadersLenient(obj) {
-      const headers = new Headers();
+      const headers = new Headers2();
       for (const name of Object.keys(obj)) {
         if (invalidTokenRegex.test(name)) {
           continue;
@@ -10077,13 +10077,13 @@ var require_lib2 = __commonJS({
     }
     var INTERNALS$1 = /* @__PURE__ */ Symbol("Response internals");
     var STATUS_CODES = http.STATUS_CODES;
-    var Response = class _Response {
+    var Response3 = class _Response2 {
       constructor() {
         let body = arguments.length > 0 && arguments[0] !== void 0 ? arguments[0] : null;
         let opts = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {};
         Body.call(this, body, opts);
         const status = opts.status || 200;
-        const headers = new Headers(opts.headers);
+        const headers = new Headers2(opts.headers);
         if (body != null && !headers.has("Content-Type")) {
           const contentType = extractContentType(body);
           if (contentType) {
@@ -10125,7 +10125,7 @@ var require_lib2 = __commonJS({
        * @return  Response
        */
       clone() {
-        return new _Response(clone2(this), {
+        return new _Response2(clone2(this), {
           url: this.url,
           status: this.status,
           statusText: this.statusText,
@@ -10135,8 +10135,8 @@ var require_lib2 = __commonJS({
         });
       }
     };
-    Body.mixIn(Response.prototype);
-    Object.defineProperties(Response.prototype, {
+    Body.mixIn(Response3.prototype);
+    Object.defineProperties(Response3.prototype, {
       url: { enumerable: true },
       status: { enumerable: true },
       ok: { enumerable: true },
@@ -10145,7 +10145,7 @@ var require_lib2 = __commonJS({
       headers: { enumerable: true },
       clone: { enumerable: true }
     });
-    Object.defineProperty(Response.prototype, Symbol.toStringTag, {
+    Object.defineProperty(Response3.prototype, Symbol.toStringTag, {
       value: "Response",
       writable: false,
       enumerable: false,
@@ -10169,7 +10169,7 @@ var require_lib2 = __commonJS({
       const proto = signal && typeof signal === "object" && Object.getPrototypeOf(signal);
       return !!(proto && proto.constructor.name === "AbortSignal");
     }
-    var Request = class _Request {
+    var Request2 = class _Request {
       constructor(input) {
         let init = arguments.length > 1 && arguments[1] !== void 0 ? arguments[1] : {};
         let parsedURL;
@@ -10193,7 +10193,7 @@ var require_lib2 = __commonJS({
           timeout: init.timeout || input.timeout || 0,
           size: init.size || input.size || 0
         });
-        const headers = new Headers(init.headers || input.headers || {});
+        const headers = new Headers2(init.headers || input.headers || {});
         if (inputBody != null && !headers.has("Content-Type")) {
           const contentType = extractContentType(inputBody);
           if (contentType) {
@@ -10241,14 +10241,14 @@ var require_lib2 = __commonJS({
         return new _Request(this);
       }
     };
-    Body.mixIn(Request.prototype);
-    Object.defineProperty(Request.prototype, Symbol.toStringTag, {
+    Body.mixIn(Request2.prototype);
+    Object.defineProperty(Request2.prototype, Symbol.toStringTag, {
       value: "Request",
       writable: false,
       enumerable: false,
       configurable: true
     });
-    Object.defineProperties(Request.prototype, {
+    Object.defineProperties(Request2.prototype, {
       method: { enumerable: true },
       url: { enumerable: true },
       headers: { enumerable: true },
@@ -10258,7 +10258,7 @@ var require_lib2 = __commonJS({
     });
     function getNodeRequestOptions(request) {
       const parsedURL = request[INTERNALS$2].parsedURL;
-      const headers = new Headers(request[INTERNALS$2].headers);
+      const headers = new Headers2(request[INTERNALS$2].headers);
       if (!headers.has("Accept")) {
         headers.set("Accept", "*/*");
       }
@@ -10327,7 +10327,7 @@ var require_lib2 = __commonJS({
       }
       Body.Promise = fetch2.Promise;
       return new fetch2.Promise(function(resolve2, reject) {
-        const request = new Request(url2, opts);
+        const request = new Request2(url2, opts);
         const options = getNodeRequestOptions(request);
         const send = (options.protocol === "https:" ? https : http).request;
         const signal = request.signal;
@@ -10433,7 +10433,7 @@ var require_lib2 = __commonJS({
                   return;
                 }
                 const requestOpts = {
-                  headers: new Headers(request.headers),
+                  headers: new Headers2(request.headers),
                   follow: request.follow,
                   counter: request.counter + 1,
                   agent: request.agent,
@@ -10459,7 +10459,7 @@ var require_lib2 = __commonJS({
                   requestOpts.body = void 0;
                   requestOpts.headers.delete("content-length");
                 }
-                resolve2(fetch2(new Request(locationURL, requestOpts)));
+                resolve2(fetch2(new Request2(locationURL, requestOpts)));
                 finalize2();
                 return;
             }
@@ -10479,7 +10479,7 @@ var require_lib2 = __commonJS({
           };
           const codings = headers.get("Content-Encoding");
           if (!request.compress || request.method === "HEAD" || codings === null || res.statusCode === 204 || res.statusCode === 304) {
-            response = new Response(body, response_options);
+            response = new Response3(body, response_options);
             resolve2(response);
             return;
           }
@@ -10489,7 +10489,7 @@ var require_lib2 = __commonJS({
           };
           if (codings == "gzip" || codings == "x-gzip") {
             body = body.pipe(zlib.createGunzip(zlibOptions));
-            response = new Response(body, response_options);
+            response = new Response3(body, response_options);
             resolve2(response);
             return;
           }
@@ -10501,12 +10501,12 @@ var require_lib2 = __commonJS({
               } else {
                 body = body.pipe(zlib.createInflateRaw());
               }
-              response = new Response(body, response_options);
+              response = new Response3(body, response_options);
               resolve2(response);
             });
             raw.on("end", function() {
               if (!response) {
-                response = new Response(body, response_options);
+                response = new Response3(body, response_options);
                 resolve2(response);
               }
             });
@@ -10514,11 +10514,11 @@ var require_lib2 = __commonJS({
           }
           if (codings == "br" && typeof zlib.createBrotliDecompress === "function") {
             body = body.pipe(zlib.createBrotliDecompress());
-            response = new Response(body, response_options);
+            response = new Response3(body, response_options);
             resolve2(response);
             return;
           }
-          response = new Response(body, response_options);
+          response = new Response3(body, response_options);
           resolve2(response);
         });
         writeToStream(req, request);
@@ -10558,9 +10558,9 @@ var require_lib2 = __commonJS({
     module2.exports = exports2 = fetch2;
     Object.defineProperty(exports2, "__esModule", { value: true });
     exports2.default = exports2;
-    exports2.Headers = Headers;
-    exports2.Request = Request;
-    exports2.Response = Response;
+    exports2.Headers = Headers2;
+    exports2.Request = Request2;
+    exports2.Response = Response3;
     exports2.FetchError = FetchError;
     exports2.AbortError = AbortError;
   }
@@ -28850,6 +28850,7 @@ config(en_default2());
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
+var DEFAULT_NEGOTIATED_PROTOCOL_VERSION = "2025-03-26";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
 var RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
 var JSONRPC_VERSION = "2.0";
@@ -29175,6 +29176,7 @@ var InitializeRequestSchema = RequestSchema.extend({
   method: literal("initialize"),
   params: InitializeRequestParamsSchema
 });
+var isInitializeRequest = (value) => InitializeRequestSchema.safeParse(value).success;
 var ServerCapabilitiesSchema = object2({
   /**
    * Experimental, non-standard capabilities that the server supports.
@@ -34165,7 +34167,1226 @@ var StdioServerTransport = class {
   }
 };
 
+// node_modules/@hono/node-server/dist/index.mjs
+var import_http2 = require("http2");
+var import_http22 = require("http2");
+var import_stream = require("stream");
+var import_crypto = __toESM(require("crypto"), 1);
+var RequestError = class extends Error {
+  constructor(message, options) {
+    super(message, options);
+    this.name = "RequestError";
+  }
+};
+var toRequestError = (e) => {
+  if (e instanceof RequestError) {
+    return e;
+  }
+  return new RequestError(e.message, { cause: e });
+};
+var GlobalRequest = global.Request;
+var Request = class extends GlobalRequest {
+  constructor(input, options) {
+    if (typeof input === "object" && getRequestCache in input) {
+      input = input[getRequestCache]();
+    }
+    if (typeof options?.body?.getReader !== "undefined") {
+      ;
+      options.duplex ??= "half";
+    }
+    super(input, options);
+  }
+};
+var newHeadersFromIncoming = (incoming) => {
+  const headerRecord = [];
+  const rawHeaders = incoming.rawHeaders;
+  for (let i = 0; i < rawHeaders.length; i += 2) {
+    const { [i]: key, [i + 1]: value } = rawHeaders;
+    if (key.charCodeAt(0) !== /*:*/
+    58) {
+      headerRecord.push([key, value]);
+    }
+  }
+  return new Headers(headerRecord);
+};
+var wrapBodyStream = /* @__PURE__ */ Symbol("wrapBodyStream");
+var newRequestFromIncoming = (method, url2, headers, incoming, abortController) => {
+  const init = {
+    method,
+    headers,
+    signal: abortController.signal
+  };
+  if (method === "TRACE") {
+    init.method = "GET";
+    const req = new Request(url2, init);
+    Object.defineProperty(req, "method", {
+      get() {
+        return "TRACE";
+      }
+    });
+    return req;
+  }
+  if (!(method === "GET" || method === "HEAD")) {
+    if ("rawBody" in incoming && incoming.rawBody instanceof Buffer) {
+      init.body = new ReadableStream({
+        start(controller) {
+          controller.enqueue(incoming.rawBody);
+          controller.close();
+        }
+      });
+    } else if (incoming[wrapBodyStream]) {
+      let reader;
+      init.body = new ReadableStream({
+        async pull(controller) {
+          try {
+            reader ||= import_stream.Readable.toWeb(incoming).getReader();
+            const { done, value } = await reader.read();
+            if (done) {
+              controller.close();
+            } else {
+              controller.enqueue(value);
+            }
+          } catch (error48) {
+            controller.error(error48);
+          }
+        }
+      });
+    } else {
+      init.body = import_stream.Readable.toWeb(incoming);
+    }
+  }
+  return new Request(url2, init);
+};
+var getRequestCache = /* @__PURE__ */ Symbol("getRequestCache");
+var requestCache = /* @__PURE__ */ Symbol("requestCache");
+var incomingKey = /* @__PURE__ */ Symbol("incomingKey");
+var urlKey = /* @__PURE__ */ Symbol("urlKey");
+var headersKey = /* @__PURE__ */ Symbol("headersKey");
+var abortControllerKey = /* @__PURE__ */ Symbol("abortControllerKey");
+var getAbortController = /* @__PURE__ */ Symbol("getAbortController");
+var requestPrototype = {
+  get method() {
+    return this[incomingKey].method || "GET";
+  },
+  get url() {
+    return this[urlKey];
+  },
+  get headers() {
+    return this[headersKey] ||= newHeadersFromIncoming(this[incomingKey]);
+  },
+  [getAbortController]() {
+    this[getRequestCache]();
+    return this[abortControllerKey];
+  },
+  [getRequestCache]() {
+    this[abortControllerKey] ||= new AbortController();
+    return this[requestCache] ||= newRequestFromIncoming(
+      this.method,
+      this[urlKey],
+      this.headers,
+      this[incomingKey],
+      this[abortControllerKey]
+    );
+  }
+};
+[
+  "body",
+  "bodyUsed",
+  "cache",
+  "credentials",
+  "destination",
+  "integrity",
+  "mode",
+  "redirect",
+  "referrer",
+  "referrerPolicy",
+  "signal",
+  "keepalive"
+].forEach((k) => {
+  Object.defineProperty(requestPrototype, k, {
+    get() {
+      return this[getRequestCache]()[k];
+    }
+  });
+});
+["arrayBuffer", "blob", "clone", "formData", "json", "text"].forEach((k) => {
+  Object.defineProperty(requestPrototype, k, {
+    value: function() {
+      return this[getRequestCache]()[k]();
+    }
+  });
+});
+Object.setPrototypeOf(requestPrototype, Request.prototype);
+var newRequest = (incoming, defaultHostname) => {
+  const req = Object.create(requestPrototype);
+  req[incomingKey] = incoming;
+  const incomingUrl = incoming.url || "";
+  if (incomingUrl[0] !== "/" && // short-circuit for performance. most requests are relative URL.
+  (incomingUrl.startsWith("http://") || incomingUrl.startsWith("https://"))) {
+    if (incoming instanceof import_http22.Http2ServerRequest) {
+      throw new RequestError("Absolute URL for :path is not allowed in HTTP/2");
+    }
+    try {
+      const url22 = new URL(incomingUrl);
+      req[urlKey] = url22.href;
+    } catch (e) {
+      throw new RequestError("Invalid absolute URL", { cause: e });
+    }
+    return req;
+  }
+  const host = (incoming instanceof import_http22.Http2ServerRequest ? incoming.authority : incoming.headers.host) || defaultHostname;
+  if (!host) {
+    throw new RequestError("Missing host header");
+  }
+  let scheme;
+  if (incoming instanceof import_http22.Http2ServerRequest) {
+    scheme = incoming.scheme;
+    if (!(scheme === "http" || scheme === "https")) {
+      throw new RequestError("Unsupported scheme");
+    }
+  } else {
+    scheme = incoming.socket && incoming.socket.encrypted ? "https" : "http";
+  }
+  const url2 = new URL(`${scheme}://${host}${incomingUrl}`);
+  if (url2.hostname.length !== host.length && url2.hostname !== host.replace(/:\d+$/, "")) {
+    throw new RequestError("Invalid host header");
+  }
+  req[urlKey] = url2.href;
+  return req;
+};
+var responseCache = /* @__PURE__ */ Symbol("responseCache");
+var getResponseCache = /* @__PURE__ */ Symbol("getResponseCache");
+var cacheKey = /* @__PURE__ */ Symbol("cache");
+var GlobalResponse = global.Response;
+var Response2 = class _Response {
+  #body;
+  #init;
+  [getResponseCache]() {
+    delete this[cacheKey];
+    return this[responseCache] ||= new GlobalResponse(this.#body, this.#init);
+  }
+  constructor(body, init) {
+    let headers;
+    this.#body = body;
+    if (init instanceof _Response) {
+      const cachedGlobalResponse = init[responseCache];
+      if (cachedGlobalResponse) {
+        this.#init = cachedGlobalResponse;
+        this[getResponseCache]();
+        return;
+      } else {
+        this.#init = init.#init;
+        headers = new Headers(init.#init.headers);
+      }
+    } else {
+      this.#init = init;
+    }
+    if (typeof body === "string" || typeof body?.getReader !== "undefined" || body instanceof Blob || body instanceof Uint8Array) {
+      headers ||= init?.headers || { "content-type": "text/plain; charset=UTF-8" };
+      this[cacheKey] = [init?.status || 200, body, headers];
+    }
+  }
+  get headers() {
+    const cache2 = this[cacheKey];
+    if (cache2) {
+      if (!(cache2[2] instanceof Headers)) {
+        cache2[2] = new Headers(cache2[2]);
+      }
+      return cache2[2];
+    }
+    return this[getResponseCache]().headers;
+  }
+  get status() {
+    return this[cacheKey]?.[0] ?? this[getResponseCache]().status;
+  }
+  get ok() {
+    const status = this.status;
+    return status >= 200 && status < 300;
+  }
+};
+["body", "bodyUsed", "redirected", "statusText", "trailers", "type", "url"].forEach((k) => {
+  Object.defineProperty(Response2.prototype, k, {
+    get() {
+      return this[getResponseCache]()[k];
+    }
+  });
+});
+["arrayBuffer", "blob", "clone", "formData", "json", "text"].forEach((k) => {
+  Object.defineProperty(Response2.prototype, k, {
+    value: function() {
+      return this[getResponseCache]()[k]();
+    }
+  });
+});
+Object.setPrototypeOf(Response2, GlobalResponse);
+Object.setPrototypeOf(Response2.prototype, GlobalResponse.prototype);
+async function readWithoutBlocking(readPromise) {
+  return Promise.race([readPromise, Promise.resolve().then(() => Promise.resolve(void 0))]);
+}
+function writeFromReadableStreamDefaultReader(reader, writable, currentReadPromise) {
+  const cancel = (error48) => {
+    reader.cancel(error48).catch(() => {
+    });
+  };
+  writable.on("close", cancel);
+  writable.on("error", cancel);
+  (currentReadPromise ?? reader.read()).then(flow, handleStreamError);
+  return reader.closed.finally(() => {
+    writable.off("close", cancel);
+    writable.off("error", cancel);
+  });
+  function handleStreamError(error48) {
+    if (error48) {
+      writable.destroy(error48);
+    }
+  }
+  function onDrain() {
+    reader.read().then(flow, handleStreamError);
+  }
+  function flow({ done, value }) {
+    try {
+      if (done) {
+        writable.end();
+      } else if (!writable.write(value)) {
+        writable.once("drain", onDrain);
+      } else {
+        return reader.read().then(flow, handleStreamError);
+      }
+    } catch (e) {
+      handleStreamError(e);
+    }
+  }
+}
+function writeFromReadableStream(stream, writable) {
+  if (stream.locked) {
+    throw new TypeError("ReadableStream is locked.");
+  } else if (writable.destroyed) {
+    return;
+  }
+  return writeFromReadableStreamDefaultReader(stream.getReader(), writable);
+}
+var buildOutgoingHttpHeaders = (headers) => {
+  const res = {};
+  if (!(headers instanceof Headers)) {
+    headers = new Headers(headers ?? void 0);
+  }
+  const cookies = [];
+  for (const [k, v] of headers) {
+    if (k === "set-cookie") {
+      cookies.push(v);
+    } else {
+      res[k] = v;
+    }
+  }
+  if (cookies.length > 0) {
+    res["set-cookie"] = cookies;
+  }
+  res["content-type"] ??= "text/plain; charset=UTF-8";
+  return res;
+};
+var X_ALREADY_SENT = "x-hono-already-sent";
+if (typeof global.crypto === "undefined") {
+  global.crypto = import_crypto.default;
+}
+var outgoingEnded = /* @__PURE__ */ Symbol("outgoingEnded");
+var handleRequestError = () => new Response(null, {
+  status: 400
+});
+var handleFetchError = (e) => new Response(null, {
+  status: e instanceof Error && (e.name === "TimeoutError" || e.constructor.name === "TimeoutError") ? 504 : 500
+});
+var handleResponseError = (e, outgoing) => {
+  const err = e instanceof Error ? e : new Error("unknown error", { cause: e });
+  if (err.code === "ERR_STREAM_PREMATURE_CLOSE") {
+    console.info("The user aborted a request.");
+  } else {
+    console.error(e);
+    if (!outgoing.headersSent) {
+      outgoing.writeHead(500, { "Content-Type": "text/plain" });
+    }
+    outgoing.end(`Error: ${err.message}`);
+    outgoing.destroy(err);
+  }
+};
+var flushHeaders = (outgoing) => {
+  if ("flushHeaders" in outgoing && outgoing.writable) {
+    outgoing.flushHeaders();
+  }
+};
+var responseViaCache = async (res, outgoing) => {
+  let [status, body, header] = res[cacheKey];
+  if (header instanceof Headers) {
+    header = buildOutgoingHttpHeaders(header);
+  }
+  if (typeof body === "string") {
+    header["Content-Length"] = Buffer.byteLength(body);
+  } else if (body instanceof Uint8Array) {
+    header["Content-Length"] = body.byteLength;
+  } else if (body instanceof Blob) {
+    header["Content-Length"] = body.size;
+  }
+  outgoing.writeHead(status, header);
+  if (typeof body === "string" || body instanceof Uint8Array) {
+    outgoing.end(body);
+  } else if (body instanceof Blob) {
+    outgoing.end(new Uint8Array(await body.arrayBuffer()));
+  } else {
+    flushHeaders(outgoing);
+    await writeFromReadableStream(body, outgoing)?.catch(
+      (e) => handleResponseError(e, outgoing)
+    );
+  }
+  ;
+  outgoing[outgoingEnded]?.();
+};
+var isPromise = (res) => typeof res.then === "function";
+var responseViaResponseObject = async (res, outgoing, options = {}) => {
+  if (isPromise(res)) {
+    if (options.errorHandler) {
+      try {
+        res = await res;
+      } catch (err) {
+        const errRes = await options.errorHandler(err);
+        if (!errRes) {
+          return;
+        }
+        res = errRes;
+      }
+    } else {
+      res = await res.catch(handleFetchError);
+    }
+  }
+  if (cacheKey in res) {
+    return responseViaCache(res, outgoing);
+  }
+  const resHeaderRecord = buildOutgoingHttpHeaders(res.headers);
+  if (res.body) {
+    const reader = res.body.getReader();
+    const values = [];
+    let done = false;
+    let currentReadPromise = void 0;
+    if (resHeaderRecord["transfer-encoding"] !== "chunked") {
+      let maxReadCount = 2;
+      for (let i = 0; i < maxReadCount; i++) {
+        currentReadPromise ||= reader.read();
+        const chunk = await readWithoutBlocking(currentReadPromise).catch((e) => {
+          console.error(e);
+          done = true;
+        });
+        if (!chunk) {
+          if (i === 1) {
+            await new Promise((resolve2) => setTimeout(resolve2));
+            maxReadCount = 3;
+            continue;
+          }
+          break;
+        }
+        currentReadPromise = void 0;
+        if (chunk.value) {
+          values.push(chunk.value);
+        }
+        if (chunk.done) {
+          done = true;
+          break;
+        }
+      }
+      if (done && !("content-length" in resHeaderRecord)) {
+        resHeaderRecord["content-length"] = values.reduce((acc, value) => acc + value.length, 0);
+      }
+    }
+    outgoing.writeHead(res.status, resHeaderRecord);
+    values.forEach((value) => {
+      ;
+      outgoing.write(value);
+    });
+    if (done) {
+      outgoing.end();
+    } else {
+      if (values.length === 0) {
+        flushHeaders(outgoing);
+      }
+      await writeFromReadableStreamDefaultReader(reader, outgoing, currentReadPromise);
+    }
+  } else if (resHeaderRecord[X_ALREADY_SENT]) {
+  } else {
+    outgoing.writeHead(res.status, resHeaderRecord);
+    outgoing.end();
+  }
+  ;
+  outgoing[outgoingEnded]?.();
+};
+var getRequestListener = (fetchCallback, options = {}) => {
+  const autoCleanupIncoming = options.autoCleanupIncoming ?? true;
+  if (options.overrideGlobalObjects !== false && global.Request !== Request) {
+    Object.defineProperty(global, "Request", {
+      value: Request
+    });
+    Object.defineProperty(global, "Response", {
+      value: Response2
+    });
+  }
+  return async (incoming, outgoing) => {
+    let res, req;
+    try {
+      req = newRequest(incoming, options.hostname);
+      let incomingEnded = !autoCleanupIncoming || incoming.method === "GET" || incoming.method === "HEAD";
+      if (!incomingEnded) {
+        ;
+        incoming[wrapBodyStream] = true;
+        incoming.on("end", () => {
+          incomingEnded = true;
+        });
+        if (incoming instanceof import_http2.Http2ServerRequest) {
+          ;
+          outgoing[outgoingEnded] = () => {
+            if (!incomingEnded) {
+              setTimeout(() => {
+                if (!incomingEnded) {
+                  setTimeout(() => {
+                    incoming.destroy();
+                    outgoing.destroy();
+                  });
+                }
+              });
+            }
+          };
+        }
+      }
+      outgoing.on("close", () => {
+        const abortController = req[abortControllerKey];
+        if (abortController) {
+          if (incoming.errored) {
+            req[abortControllerKey].abort(incoming.errored.toString());
+          } else if (!outgoing.writableFinished) {
+            req[abortControllerKey].abort("Client connection prematurely closed.");
+          }
+        }
+        if (!incomingEnded) {
+          setTimeout(() => {
+            if (!incomingEnded) {
+              setTimeout(() => {
+                incoming.destroy();
+              });
+            }
+          });
+        }
+      });
+      res = fetchCallback(req, { incoming, outgoing });
+      if (cacheKey in res) {
+        return responseViaCache(res, outgoing);
+      }
+    } catch (e) {
+      if (!res) {
+        if (options.errorHandler) {
+          res = await options.errorHandler(req ? e : toRequestError(e));
+          if (!res) {
+            return;
+          }
+        } else if (!req) {
+          res = handleRequestError();
+        } else {
+          res = handleFetchError(e);
+        }
+      } else {
+        return handleResponseError(e, outgoing);
+      }
+    }
+    try {
+      return await responseViaResponseObject(res, outgoing, options);
+    } catch (e) {
+      return handleResponseError(e, outgoing);
+    }
+  };
+};
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/webStandardStreamableHttp.js
+var WebStandardStreamableHTTPServerTransport = class {
+  constructor(options = {}) {
+    this._started = false;
+    this._hasHandledRequest = false;
+    this._streamMapping = /* @__PURE__ */ new Map();
+    this._requestToStreamMapping = /* @__PURE__ */ new Map();
+    this._requestResponseMap = /* @__PURE__ */ new Map();
+    this._initialized = false;
+    this._enableJsonResponse = false;
+    this._standaloneSseStreamId = "_GET_stream";
+    this.sessionIdGenerator = options.sessionIdGenerator;
+    this._enableJsonResponse = options.enableJsonResponse ?? false;
+    this._eventStore = options.eventStore;
+    this._onsessioninitialized = options.onsessioninitialized;
+    this._onsessionclosed = options.onsessionclosed;
+    this._allowedHosts = options.allowedHosts;
+    this._allowedOrigins = options.allowedOrigins;
+    this._enableDnsRebindingProtection = options.enableDnsRebindingProtection ?? false;
+    this._retryInterval = options.retryInterval;
+  }
+  /**
+   * Starts the transport. This is required by the Transport interface but is a no-op
+   * for the Streamable HTTP transport as connections are managed per-request.
+   */
+  async start() {
+    if (this._started) {
+      throw new Error("Transport already started");
+    }
+    this._started = true;
+  }
+  /**
+   * Helper to create a JSON error response
+   */
+  createJsonErrorResponse(status, code, message, options) {
+    const error48 = { code, message };
+    if (options?.data !== void 0) {
+      error48.data = options.data;
+    }
+    return new Response(JSON.stringify({
+      jsonrpc: "2.0",
+      error: error48,
+      id: null
+    }), {
+      status,
+      headers: {
+        "Content-Type": "application/json",
+        ...options?.headers
+      }
+    });
+  }
+  /**
+   * Validates request headers for DNS rebinding protection.
+   * @returns Error response if validation fails, undefined if validation passes.
+   */
+  validateRequestHeaders(req) {
+    if (!this._enableDnsRebindingProtection) {
+      return void 0;
+    }
+    if (this._allowedHosts && this._allowedHosts.length > 0) {
+      const hostHeader = req.headers.get("host");
+      if (!hostHeader || !this._allowedHosts.includes(hostHeader)) {
+        const error48 = `Invalid Host header: ${hostHeader}`;
+        this.onerror?.(new Error(error48));
+        return this.createJsonErrorResponse(403, -32e3, error48);
+      }
+    }
+    if (this._allowedOrigins && this._allowedOrigins.length > 0) {
+      const originHeader = req.headers.get("origin");
+      if (originHeader && !this._allowedOrigins.includes(originHeader)) {
+        const error48 = `Invalid Origin header: ${originHeader}`;
+        this.onerror?.(new Error(error48));
+        return this.createJsonErrorResponse(403, -32e3, error48);
+      }
+    }
+    return void 0;
+  }
+  /**
+   * Handles an incoming HTTP request, whether GET, POST, or DELETE
+   * Returns a Response object (Web Standard)
+   */
+  async handleRequest(req, options) {
+    if (!this.sessionIdGenerator && this._hasHandledRequest) {
+      throw new Error("Stateless transport cannot be reused across requests. Create a new transport per request.");
+    }
+    this._hasHandledRequest = true;
+    const validationError = this.validateRequestHeaders(req);
+    if (validationError) {
+      return validationError;
+    }
+    switch (req.method) {
+      case "POST":
+        return this.handlePostRequest(req, options);
+      case "GET":
+        return this.handleGetRequest(req);
+      case "DELETE":
+        return this.handleDeleteRequest(req);
+      default:
+        return this.handleUnsupportedRequest();
+    }
+  }
+  /**
+   * Writes a priming event to establish resumption capability.
+   * Only sends if eventStore is configured (opt-in for resumability) and
+   * the client's protocol version supports empty SSE data (>= 2025-11-25).
+   */
+  async writePrimingEvent(controller, encoder, streamId, protocolVersion) {
+    if (!this._eventStore) {
+      return;
+    }
+    if (protocolVersion < "2025-11-25") {
+      return;
+    }
+    const primingEventId = await this._eventStore.storeEvent(streamId, {});
+    let primingEvent = `id: ${primingEventId}
+data: 
+
+`;
+    if (this._retryInterval !== void 0) {
+      primingEvent = `id: ${primingEventId}
+retry: ${this._retryInterval}
+data: 
+
+`;
+    }
+    controller.enqueue(encoder.encode(primingEvent));
+  }
+  /**
+   * Handles GET requests for SSE stream
+   */
+  async handleGetRequest(req) {
+    const acceptHeader = req.headers.get("accept");
+    if (!acceptHeader?.includes("text/event-stream")) {
+      return this.createJsonErrorResponse(406, -32e3, "Not Acceptable: Client must accept text/event-stream");
+    }
+    const sessionError = this.validateSession(req);
+    if (sessionError) {
+      return sessionError;
+    }
+    const protocolError = this.validateProtocolVersion(req);
+    if (protocolError) {
+      return protocolError;
+    }
+    if (this._eventStore) {
+      const lastEventId = req.headers.get("last-event-id");
+      if (lastEventId) {
+        return this.replayEvents(lastEventId);
+      }
+    }
+    if (this._streamMapping.get(this._standaloneSseStreamId) !== void 0) {
+      return this.createJsonErrorResponse(409, -32e3, "Conflict: Only one SSE stream is allowed per session");
+    }
+    const encoder = new TextEncoder();
+    let streamController;
+    const readable = new ReadableStream({
+      start: (controller) => {
+        streamController = controller;
+      },
+      cancel: () => {
+        this._streamMapping.delete(this._standaloneSseStreamId);
+      }
+    });
+    const headers = {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache, no-transform",
+      Connection: "keep-alive"
+    };
+    if (this.sessionId !== void 0) {
+      headers["mcp-session-id"] = this.sessionId;
+    }
+    this._streamMapping.set(this._standaloneSseStreamId, {
+      controller: streamController,
+      encoder,
+      cleanup: () => {
+        this._streamMapping.delete(this._standaloneSseStreamId);
+        try {
+          streamController.close();
+        } catch {
+        }
+      }
+    });
+    return new Response(readable, { headers });
+  }
+  /**
+   * Replays events that would have been sent after the specified event ID
+   * Only used when resumability is enabled
+   */
+  async replayEvents(lastEventId) {
+    if (!this._eventStore) {
+      return this.createJsonErrorResponse(400, -32e3, "Event store not configured");
+    }
+    try {
+      let streamId;
+      if (this._eventStore.getStreamIdForEventId) {
+        streamId = await this._eventStore.getStreamIdForEventId(lastEventId);
+        if (!streamId) {
+          return this.createJsonErrorResponse(400, -32e3, "Invalid event ID format");
+        }
+        if (this._streamMapping.get(streamId) !== void 0) {
+          return this.createJsonErrorResponse(409, -32e3, "Conflict: Stream already has an active connection");
+        }
+      }
+      const headers = {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive"
+      };
+      if (this.sessionId !== void 0) {
+        headers["mcp-session-id"] = this.sessionId;
+      }
+      const encoder = new TextEncoder();
+      let streamController;
+      const readable = new ReadableStream({
+        start: (controller) => {
+          streamController = controller;
+        },
+        cancel: () => {
+        }
+      });
+      const replayedStreamId = await this._eventStore.replayEventsAfter(lastEventId, {
+        send: async (eventId, message) => {
+          const success2 = this.writeSSEEvent(streamController, encoder, message, eventId);
+          if (!success2) {
+            this.onerror?.(new Error("Failed replay events"));
+            try {
+              streamController.close();
+            } catch {
+            }
+          }
+        }
+      });
+      this._streamMapping.set(replayedStreamId, {
+        controller: streamController,
+        encoder,
+        cleanup: () => {
+          this._streamMapping.delete(replayedStreamId);
+          try {
+            streamController.close();
+          } catch {
+          }
+        }
+      });
+      return new Response(readable, { headers });
+    } catch (error48) {
+      this.onerror?.(error48);
+      return this.createJsonErrorResponse(500, -32e3, "Error replaying events");
+    }
+  }
+  /**
+   * Writes an event to an SSE stream via controller with proper formatting
+   */
+  writeSSEEvent(controller, encoder, message, eventId) {
+    try {
+      let eventData = `event: message
+`;
+      if (eventId) {
+        eventData += `id: ${eventId}
+`;
+      }
+      eventData += `data: ${JSON.stringify(message)}
+
+`;
+      controller.enqueue(encoder.encode(eventData));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+  /**
+   * Handles unsupported requests (PUT, PATCH, etc.)
+   */
+  handleUnsupportedRequest() {
+    return new Response(JSON.stringify({
+      jsonrpc: "2.0",
+      error: {
+        code: -32e3,
+        message: "Method not allowed."
+      },
+      id: null
+    }), {
+      status: 405,
+      headers: {
+        Allow: "GET, POST, DELETE",
+        "Content-Type": "application/json"
+      }
+    });
+  }
+  /**
+   * Handles POST requests containing JSON-RPC messages
+   */
+  async handlePostRequest(req, options) {
+    try {
+      const acceptHeader = req.headers.get("accept");
+      if (!acceptHeader?.includes("application/json") || !acceptHeader.includes("text/event-stream")) {
+        return this.createJsonErrorResponse(406, -32e3, "Not Acceptable: Client must accept both application/json and text/event-stream");
+      }
+      const ct = req.headers.get("content-type");
+      if (!ct || !ct.includes("application/json")) {
+        return this.createJsonErrorResponse(415, -32e3, "Unsupported Media Type: Content-Type must be application/json");
+      }
+      const requestInfo = {
+        headers: Object.fromEntries(req.headers.entries())
+      };
+      let rawMessage;
+      if (options?.parsedBody !== void 0) {
+        rawMessage = options.parsedBody;
+      } else {
+        try {
+          rawMessage = await req.json();
+        } catch {
+          return this.createJsonErrorResponse(400, -32700, "Parse error: Invalid JSON");
+        }
+      }
+      let messages;
+      try {
+        if (Array.isArray(rawMessage)) {
+          messages = rawMessage.map((msg) => JSONRPCMessageSchema.parse(msg));
+        } else {
+          messages = [JSONRPCMessageSchema.parse(rawMessage)];
+        }
+      } catch {
+        return this.createJsonErrorResponse(400, -32700, "Parse error: Invalid JSON-RPC message");
+      }
+      const isInitializationRequest = messages.some(isInitializeRequest);
+      if (isInitializationRequest) {
+        if (this._initialized && this.sessionId !== void 0) {
+          return this.createJsonErrorResponse(400, -32600, "Invalid Request: Server already initialized");
+        }
+        if (messages.length > 1) {
+          return this.createJsonErrorResponse(400, -32600, "Invalid Request: Only one initialization request is allowed");
+        }
+        this.sessionId = this.sessionIdGenerator?.();
+        this._initialized = true;
+        if (this.sessionId && this._onsessioninitialized) {
+          await Promise.resolve(this._onsessioninitialized(this.sessionId));
+        }
+      }
+      if (!isInitializationRequest) {
+        const sessionError = this.validateSession(req);
+        if (sessionError) {
+          return sessionError;
+        }
+        const protocolError = this.validateProtocolVersion(req);
+        if (protocolError) {
+          return protocolError;
+        }
+      }
+      const hasRequests = messages.some(isJSONRPCRequest);
+      if (!hasRequests) {
+        for (const message of messages) {
+          this.onmessage?.(message, { authInfo: options?.authInfo, requestInfo });
+        }
+        return new Response(null, { status: 202 });
+      }
+      const streamId = crypto.randomUUID();
+      const initRequest = messages.find((m) => isInitializeRequest(m));
+      const clientProtocolVersion = initRequest ? initRequest.params.protocolVersion : req.headers.get("mcp-protocol-version") ?? DEFAULT_NEGOTIATED_PROTOCOL_VERSION;
+      if (this._enableJsonResponse) {
+        return new Promise((resolve2) => {
+          this._streamMapping.set(streamId, {
+            resolveJson: resolve2,
+            cleanup: () => {
+              this._streamMapping.delete(streamId);
+            }
+          });
+          for (const message of messages) {
+            if (isJSONRPCRequest(message)) {
+              this._requestToStreamMapping.set(message.id, streamId);
+            }
+          }
+          for (const message of messages) {
+            this.onmessage?.(message, { authInfo: options?.authInfo, requestInfo });
+          }
+        });
+      }
+      const encoder = new TextEncoder();
+      let streamController;
+      const readable = new ReadableStream({
+        start: (controller) => {
+          streamController = controller;
+        },
+        cancel: () => {
+          this._streamMapping.delete(streamId);
+        }
+      });
+      const headers = {
+        "Content-Type": "text/event-stream",
+        "Cache-Control": "no-cache",
+        Connection: "keep-alive"
+      };
+      if (this.sessionId !== void 0) {
+        headers["mcp-session-id"] = this.sessionId;
+      }
+      for (const message of messages) {
+        if (isJSONRPCRequest(message)) {
+          this._streamMapping.set(streamId, {
+            controller: streamController,
+            encoder,
+            cleanup: () => {
+              this._streamMapping.delete(streamId);
+              try {
+                streamController.close();
+              } catch {
+              }
+            }
+          });
+          this._requestToStreamMapping.set(message.id, streamId);
+        }
+      }
+      await this.writePrimingEvent(streamController, encoder, streamId, clientProtocolVersion);
+      for (const message of messages) {
+        let closeSSEStream;
+        let closeStandaloneSSEStream;
+        if (isJSONRPCRequest(message) && this._eventStore && clientProtocolVersion >= "2025-11-25") {
+          closeSSEStream = () => {
+            this.closeSSEStream(message.id);
+          };
+          closeStandaloneSSEStream = () => {
+            this.closeStandaloneSSEStream();
+          };
+        }
+        this.onmessage?.(message, { authInfo: options?.authInfo, requestInfo, closeSSEStream, closeStandaloneSSEStream });
+      }
+      return new Response(readable, { status: 200, headers });
+    } catch (error48) {
+      this.onerror?.(error48);
+      return this.createJsonErrorResponse(400, -32700, "Parse error", { data: String(error48) });
+    }
+  }
+  /**
+   * Handles DELETE requests to terminate sessions
+   */
+  async handleDeleteRequest(req) {
+    const sessionError = this.validateSession(req);
+    if (sessionError) {
+      return sessionError;
+    }
+    const protocolError = this.validateProtocolVersion(req);
+    if (protocolError) {
+      return protocolError;
+    }
+    await Promise.resolve(this._onsessionclosed?.(this.sessionId));
+    await this.close();
+    return new Response(null, { status: 200 });
+  }
+  /**
+   * Validates session ID for non-initialization requests.
+   * Returns Response error if invalid, undefined otherwise
+   */
+  validateSession(req) {
+    if (this.sessionIdGenerator === void 0) {
+      return void 0;
+    }
+    if (!this._initialized) {
+      return this.createJsonErrorResponse(400, -32e3, "Bad Request: Server not initialized");
+    }
+    const sessionId = req.headers.get("mcp-session-id");
+    if (!sessionId) {
+      return this.createJsonErrorResponse(400, -32e3, "Bad Request: Mcp-Session-Id header is required");
+    }
+    if (sessionId !== this.sessionId) {
+      return this.createJsonErrorResponse(404, -32001, "Session not found");
+    }
+    return void 0;
+  }
+  /**
+   * Validates the MCP-Protocol-Version header on incoming requests.
+   *
+   * For initialization: Version negotiation handles unknown versions gracefully
+   * (server responds with its supported version).
+   *
+   * For subsequent requests with MCP-Protocol-Version header:
+   * - Accept if in supported list
+   * - 400 if unsupported
+   *
+   * For HTTP requests without the MCP-Protocol-Version header:
+   * - Accept and default to the version negotiated at initialization
+   */
+  validateProtocolVersion(req) {
+    const protocolVersion = req.headers.get("mcp-protocol-version");
+    if (protocolVersion !== null && !SUPPORTED_PROTOCOL_VERSIONS.includes(protocolVersion)) {
+      return this.createJsonErrorResponse(400, -32e3, `Bad Request: Unsupported protocol version: ${protocolVersion} (supported versions: ${SUPPORTED_PROTOCOL_VERSIONS.join(", ")})`);
+    }
+    return void 0;
+  }
+  async close() {
+    this._streamMapping.forEach(({ cleanup }) => {
+      cleanup();
+    });
+    this._streamMapping.clear();
+    this._requestResponseMap.clear();
+    this.onclose?.();
+  }
+  /**
+   * Close an SSE stream for a specific request, triggering client reconnection.
+   * Use this to implement polling behavior during long-running operations -
+   * client will reconnect after the retry interval specified in the priming event.
+   */
+  closeSSEStream(requestId) {
+    const streamId = this._requestToStreamMapping.get(requestId);
+    if (!streamId)
+      return;
+    const stream = this._streamMapping.get(streamId);
+    if (stream) {
+      stream.cleanup();
+    }
+  }
+  /**
+   * Close the standalone GET SSE stream, triggering client reconnection.
+   * Use this to implement polling behavior for server-initiated notifications.
+   */
+  closeStandaloneSSEStream() {
+    const stream = this._streamMapping.get(this._standaloneSseStreamId);
+    if (stream) {
+      stream.cleanup();
+    }
+  }
+  async send(message, options) {
+    let requestId = options?.relatedRequestId;
+    if (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) {
+      requestId = message.id;
+    }
+    if (requestId === void 0) {
+      if (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) {
+        throw new Error("Cannot send a response on a standalone SSE stream unless resuming a previous client request");
+      }
+      let eventId;
+      if (this._eventStore) {
+        eventId = await this._eventStore.storeEvent(this._standaloneSseStreamId, message);
+      }
+      const standaloneSse = this._streamMapping.get(this._standaloneSseStreamId);
+      if (standaloneSse === void 0) {
+        return;
+      }
+      if (standaloneSse.controller && standaloneSse.encoder) {
+        this.writeSSEEvent(standaloneSse.controller, standaloneSse.encoder, message, eventId);
+      }
+      return;
+    }
+    const streamId = this._requestToStreamMapping.get(requestId);
+    if (!streamId) {
+      throw new Error(`No connection established for request ID: ${String(requestId)}`);
+    }
+    const stream = this._streamMapping.get(streamId);
+    if (!this._enableJsonResponse && stream?.controller && stream?.encoder) {
+      let eventId;
+      if (this._eventStore) {
+        eventId = await this._eventStore.storeEvent(streamId, message);
+      }
+      this.writeSSEEvent(stream.controller, stream.encoder, message, eventId);
+    }
+    if (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) {
+      this._requestResponseMap.set(requestId, message);
+      const relatedIds = Array.from(this._requestToStreamMapping.entries()).filter(([_, sid]) => sid === streamId).map(([id]) => id);
+      const allResponsesReady = relatedIds.every((id) => this._requestResponseMap.has(id));
+      if (allResponsesReady) {
+        if (!stream) {
+          throw new Error(`No connection established for request ID: ${String(requestId)}`);
+        }
+        if (this._enableJsonResponse && stream.resolveJson) {
+          const headers = {
+            "Content-Type": "application/json"
+          };
+          if (this.sessionId !== void 0) {
+            headers["mcp-session-id"] = this.sessionId;
+          }
+          const responses = relatedIds.map((id) => this._requestResponseMap.get(id));
+          if (responses.length === 1) {
+            stream.resolveJson(new Response(JSON.stringify(responses[0]), { status: 200, headers }));
+          } else {
+            stream.resolveJson(new Response(JSON.stringify(responses), { status: 200, headers }));
+          }
+        } else {
+          stream.cleanup();
+        }
+        for (const id of relatedIds) {
+          this._requestResponseMap.delete(id);
+          this._requestToStreamMapping.delete(id);
+        }
+      }
+    }
+  }
+};
+
+// node_modules/@modelcontextprotocol/sdk/dist/esm/server/streamableHttp.js
+var StreamableHTTPServerTransport = class {
+  constructor(options = {}) {
+    this._requestContext = /* @__PURE__ */ new WeakMap();
+    this._webStandardTransport = new WebStandardStreamableHTTPServerTransport(options);
+    this._requestListener = getRequestListener(async (webRequest) => {
+      const context = this._requestContext.get(webRequest);
+      return this._webStandardTransport.handleRequest(webRequest, {
+        authInfo: context?.authInfo,
+        parsedBody: context?.parsedBody
+      });
+    }, { overrideGlobalObjects: false });
+  }
+  /**
+   * Gets the session ID for this transport instance.
+   */
+  get sessionId() {
+    return this._webStandardTransport.sessionId;
+  }
+  /**
+   * Sets callback for when the transport is closed.
+   */
+  set onclose(handler) {
+    this._webStandardTransport.onclose = handler;
+  }
+  get onclose() {
+    return this._webStandardTransport.onclose;
+  }
+  /**
+   * Sets callback for transport errors.
+   */
+  set onerror(handler) {
+    this._webStandardTransport.onerror = handler;
+  }
+  get onerror() {
+    return this._webStandardTransport.onerror;
+  }
+  /**
+   * Sets callback for incoming messages.
+   */
+  set onmessage(handler) {
+    this._webStandardTransport.onmessage = handler;
+  }
+  get onmessage() {
+    return this._webStandardTransport.onmessage;
+  }
+  /**
+   * Starts the transport. This is required by the Transport interface but is a no-op
+   * for the Streamable HTTP transport as connections are managed per-request.
+   */
+  async start() {
+    return this._webStandardTransport.start();
+  }
+  /**
+   * Closes the transport and all active connections.
+   */
+  async close() {
+    return this._webStandardTransport.close();
+  }
+  /**
+   * Sends a JSON-RPC message through the transport.
+   */
+  async send(message, options) {
+    return this._webStandardTransport.send(message, options);
+  }
+  /**
+   * Handles an incoming HTTP request, whether GET or POST.
+   *
+   * This method converts Node.js HTTP objects to Web Standard Request/Response
+   * and delegates to the underlying WebStandardStreamableHTTPServerTransport.
+   *
+   * @param req - Node.js IncomingMessage, optionally with auth property from middleware
+   * @param res - Node.js ServerResponse
+   * @param parsedBody - Optional pre-parsed body from body-parser middleware
+   */
+  async handleRequest(req, res, parsedBody) {
+    const authInfo = req.auth;
+    const handler = getRequestListener(async (webRequest) => {
+      return this._webStandardTransport.handleRequest(webRequest, {
+        authInfo,
+        parsedBody
+      });
+    }, { overrideGlobalObjects: false });
+    await handler(req, res);
+  }
+  /**
+   * Close an SSE stream for a specific request, triggering client reconnection.
+   * Use this to implement polling behavior during long-running operations -
+   * client will reconnect after the retry interval specified in the priming event.
+   */
+  closeSSEStream(requestId) {
+    this._webStandardTransport.closeSSEStream(requestId);
+  }
+  /**
+   * Close the standalone GET SSE stream, triggering client reconnection.
+   * Use this to implement polling behavior for server-initiated notifications.
+   */
+  closeStandaloneSSEStream() {
+    this._webStandardTransport.closeStandaloneSSEStream();
+  }
+};
+
 // src/index.ts
+var import_node_http = require("node:http");
 var import_promises = require("node:fs/promises");
 var import_node_path3 = require("node:path");
 var import_tesseract = __toESM(require_src(), 1);
@@ -34617,47 +35838,52 @@ function formatUser(user) {
   if (user.protected) parts.push("*This account is protected.*");
   return parts.join("\n");
 }
-var server = new McpServer({
-  name: "fxtwitter",
-  version: VERSION
-});
-server.tool(
-  "read_tweet",
-  "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com, fxtwitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
-  {
-    url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
-    refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry.")
-  },
-  async ({ url: url2, refresh }) => {
-    const parsed = parseTweetUrl(url2);
-    if (!parsed) {
-      return {
-        content: [{ type: "text", text: `Could not parse tweet URL or ID: ${url2}` }],
-        isError: true
-      };
-    }
-    try {
-      const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
-      if (data.code !== 200 || !data.tweet) {
+function createServer() {
+  const server = new McpServer({
+    name: "fxtwitter",
+    version: VERSION
+  });
+  registerTools(server);
+  return server;
+}
+function registerTools(server) {
+  server.tool(
+    "read_tweet",
+    "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com, fxtwitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
+    {
+      url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+      refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry.")
+    },
+    async ({ url: url2, refresh }) => {
+      const parsed = parseTweetUrl(url2);
+      if (!parsed) {
         return {
-          content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
+          content: [{ type: "text", text: `Could not parse tweet URL or ID: ${url2}` }],
           isError: true
         };
       }
-      return {
-        content: [{ type: "text", text: formatTweet(data.tweet) + formatCacheInfo(data.cache) }]
-      };
-    } catch (err) {
-      return {
-        content: [{ type: "text", text: `Error fetching tweet: ${err}` }],
-        isError: true
-      };
+      try {
+        const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
+        if (data.code !== 200 || !data.tweet) {
+          return {
+            content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
+            isError: true
+          };
+        }
+        return {
+          content: [{ type: "text", text: formatTweet(data.tweet) + formatCacheInfo(data.cache) }]
+        };
+      } catch (err) {
+        return {
+          content: [{ type: "text", text: `Error fetching tweet: ${err}` }],
+          isError: true
+        };
+      }
     }
-  }
-);
-server.tool(
-  "read_thread",
-  `Unroll an X/Twitter thread into readable markdown.
+  );
+  server.tool(
+    "read_thread",
+    `Unroll an X/Twitter thread into readable markdown.
 
 USAGE MODES:
 1. Single URL (any tweet in the thread) \u2014 walks up to the root, then tries to discover children via syndication timeline.
@@ -34666,406 +35892,461 @@ USAGE MODES:
 Post data is saved without expiry; set refresh=true for current data. Thread child discovery is always requested live.
 
 TIP: If you have the first tweet of a thread and it says "1/\u2193", try providing the URL of the LAST tweet in the thread for best results (the tool walks upward perfectly). You can also provide multiple URLs.`,
-  {
-    urls: external_exports3.string().describe(
-      "One or more X/Twitter URLs or tweet IDs, separated by commas or newlines. E.g. 'https://x.com/user/status/111, https://x.com/user/status/222' or just a single URL."
-    ),
-    max_tweets: external_exports3.number().optional().default(50).describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)"),
-    refresh: external_exports3.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data.")
-  },
-  async ({ urls, max_tweets, refresh }) => {
-    const parsedUrls = parseMultipleUrls(urls);
-    if (parsedUrls.length === 0) {
-      return {
-        content: [{ type: "text", text: `Could not parse any tweet URLs from: ${urls}` }],
-        isError: true
-      };
-    }
-    try {
-      const fetchedTweets = /* @__PURE__ */ new Map();
-      for (const p of parsedUrls) {
-        if (fetchedTweets.has(p.tweetId)) continue;
-        try {
-          const data = await fetchTweet(p.username, p.tweetId, refresh);
-          if (data.code === 200 && data.tweet) {
-            fetchedTweets.set(data.tweet.id, { ...data.tweet, cache: data.cache });
-          }
-        } catch {
-        }
-      }
-      if (fetchedTweets.size === 0) {
+    {
+      urls: external_exports3.string().describe(
+        "One or more X/Twitter URLs or tweet IDs, separated by commas or newlines. E.g. 'https://x.com/user/status/111, https://x.com/user/status/222' or just a single URL."
+      ),
+      max_tweets: external_exports3.number().optional().default(50).describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)"),
+      refresh: external_exports3.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data.")
+    },
+    async ({ urls, max_tweets, refresh }) => {
+      const parsedUrls = parseMultipleUrls(urls);
+      if (parsedUrls.length === 0) {
         return {
-          content: [{ type: "text", text: `Could not fetch any of the provided tweets.` }],
+          content: [{ type: "text", text: `Could not parse any tweet URLs from: ${urls}` }],
           isError: true
         };
       }
-      const firstTweet = fetchedTweets.values().next().value;
-      const authorScreenName = firstTweet.author.screen_name;
-      for (const tweet of Array.from(fetchedTweets.values())) {
-        let current = tweet;
-        let safety = 0;
-        while (current.replying_to_status && safety < max_tweets) {
-          safety++;
-          if (fetchedTweets.has(current.replying_to_status)) break;
+      try {
+        const fetchedTweets = /* @__PURE__ */ new Map();
+        for (const p of parsedUrls) {
+          if (fetchedTweets.has(p.tweetId)) continue;
           try {
-            const parentData = await fetchTweet(
-              current.replying_to || authorScreenName,
-              current.replying_to_status,
-              refresh
-            );
-            if (parentData.code !== 200 || !parentData.tweet) break;
-            if (parentData.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) break;
-            const parent = { ...parentData.tweet, cache: parentData.cache };
-            fetchedTweets.set(parent.id, parent);
-            current = parent;
-          } catch {
-            break;
-          }
-        }
-      }
-      const allTweetsSorted = Array.from(fetchedTweets.values()).sort((a, b) => {
-        const diff = BigInt(a.id) - BigInt(b.id);
-        return diff < 0n ? -1 : diff > 0n ? 1 : 0;
-      });
-      const rootTweet = allTweetsSorted[0];
-      let syndicationUsed = false;
-      const candidateIds = await fetchThreadChildrenViaSyndication(
-        authorScreenName,
-        rootTweet.id
-      );
-      if (candidateIds.length > 0) {
-        syndicationUsed = true;
-        for (const candidateId of candidateIds) {
-          if (fetchedTweets.has(candidateId)) continue;
-          if (fetchedTweets.size >= max_tweets) break;
-          try {
-            const data = await fetchTweet(authorScreenName, candidateId, refresh);
-            if (data.code !== 200 || !data.tweet) continue;
-            if (data.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) continue;
-            if (data.tweet.replying_to_status && fetchedTweets.has(data.tweet.replying_to_status)) {
+            const data = await fetchTweet(p.username, p.tweetId, refresh);
+            if (data.code === 200 && data.tweet) {
               fetchedTweets.set(data.tweet.id, { ...data.tweet, cache: data.cache });
             }
           } catch {
-            continue;
           }
         }
-      }
-      const threadTweets = Array.from(fetchedTweets.values()).sort((a, b) => {
-        const diff = BigInt(a.id) - BigInt(b.id);
-        return diff < 0n ? -1 : diff > 0n ? 1 : 0;
-      });
-      if (threadTweets.length === 1) {
-        const tweet = threadTweets[0];
-        const hint = tweet.replying_to_status ? "" : tweet.replies > 0 ? `
+        if (fetchedTweets.size === 0) {
+          return {
+            content: [{ type: "text", text: `Could not fetch any of the provided tweets.` }],
+            isError: true
+          };
+        }
+        const firstTweet = fetchedTweets.values().next().value;
+        const authorScreenName = firstTweet.author.screen_name;
+        for (const tweet of Array.from(fetchedTweets.values())) {
+          let current = tweet;
+          let safety = 0;
+          while (current.replying_to_status && safety < max_tweets) {
+            safety++;
+            if (fetchedTweets.has(current.replying_to_status)) break;
+            try {
+              const parentData = await fetchTweet(
+                current.replying_to || authorScreenName,
+                current.replying_to_status,
+                refresh
+              );
+              if (parentData.code !== 200 || !parentData.tweet) break;
+              if (parentData.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) break;
+              const parent = { ...parentData.tweet, cache: parentData.cache };
+              fetchedTweets.set(parent.id, parent);
+              current = parent;
+            } catch {
+              break;
+            }
+          }
+        }
+        const allTweetsSorted = Array.from(fetchedTweets.values()).sort((a, b) => {
+          const diff = BigInt(a.id) - BigInt(b.id);
+          return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+        });
+        const rootTweet = allTweetsSorted[0];
+        let syndicationUsed = false;
+        const candidateIds = await fetchThreadChildrenViaSyndication(
+          authorScreenName,
+          rootTweet.id
+        );
+        if (candidateIds.length > 0) {
+          syndicationUsed = true;
+          for (const candidateId of candidateIds) {
+            if (fetchedTweets.has(candidateId)) continue;
+            if (fetchedTweets.size >= max_tweets) break;
+            try {
+              const data = await fetchTweet(authorScreenName, candidateId, refresh);
+              if (data.code !== 200 || !data.tweet) continue;
+              if (data.tweet.author.screen_name.toLowerCase() !== authorScreenName.toLowerCase()) continue;
+              if (data.tweet.replying_to_status && fetchedTweets.has(data.tweet.replying_to_status)) {
+                fetchedTweets.set(data.tweet.id, { ...data.tweet, cache: data.cache });
+              }
+            } catch {
+              continue;
+            }
+          }
+        }
+        const threadTweets = Array.from(fetchedTweets.values()).sort((a, b) => {
+          const diff = BigInt(a.id) - BigInt(b.id);
+          return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+        });
+        if (threadTweets.length === 1) {
+          const tweet = threadTweets[0];
+          const hint = tweet.replying_to_status ? "" : tweet.replies > 0 ? `
 
 \u{1F4A1} **Tip:** This looks like the first tweet of a thread (${tweet.replies} replies). To unroll the full thread, provide the URL of the **last** tweet in the thread, or multiple tweet URLs from the thread.` : "";
-        return {
-          content: [{
-            type: "text",
-            text: `# Single Tweet
+          return {
+            content: [{
+              type: "text",
+              text: `# Single Tweet
 
 ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
-          }]
-        };
-      }
-      const parts = [];
-      parts.push(`# Thread by @${authorScreenName} (${threadTweets.length} tweets)`);
-      parts.push(`*Unrolled from ${parsedUrls.length} provided URL(s)*`);
-      parts.push("");
-      parts.push("---");
-      parts.push("");
-      for (let i = 0; i < threadTweets.length; i++) {
-        parts.push(formatTweet(threadTweets[i], i) + formatCacheInfo(threadTweets[i].cache));
+            }]
+          };
+        }
+        const parts = [];
+        parts.push(`# Thread by @${authorScreenName} (${threadTweets.length} tweets)`);
+        parts.push(`*Unrolled from ${parsedUrls.length} provided URL(s)*`);
         parts.push("");
         parts.push("---");
         parts.push("");
-      }
-      const totalLikes = threadTweets.reduce((sum, t) => sum + t.likes, 0);
-      const totalRetweets = threadTweets.reduce((sum, t) => sum + t.retweets, 0);
-      parts.push(`**Thread stats:** ${threadTweets.length} tweets \xB7 ${formatNumber(totalLikes)} total likes \xB7 ${formatNumber(totalRetweets)} total retweets`);
-      if (syndicationUsed) {
-        parts.push("");
-        parts.push("*Thread children discovered via syndication timeline.*");
-      }
-      return {
-        content: [{ type: "text", text: parts.join("\n") }]
-      };
-    } catch (err) {
-      return {
-        content: [{ type: "text", text: `Error unrolling thread: ${err}` }],
-        isError: true
-      };
-    }
-  }
-);
-server.tool(
-  "read_user",
-  "Fetch an X/Twitter user profile. Accepts a URL, @handle, or plain username. Profiles are saved without expiry; set refresh=true for current data.",
-  {
-    user: external_exports3.string().describe("X/Twitter profile URL, @handle, or username"),
-    refresh: external_exports3.boolean().optional().default(false).describe("Fetch the current profile instead of the saved profile without expiry.")
-  },
-  async ({ user, refresh }) => {
-    const username = parseUserUrl(user);
-    if (!username) {
-      return {
-        content: [{ type: "text", text: `Could not parse username from: ${user}` }],
-        isError: true
-      };
-    }
-    try {
-      const data = await fetchUser(username, refresh);
-      if (data.code !== 200 || !data.user) {
+        for (let i = 0; i < threadTweets.length; i++) {
+          parts.push(formatTweet(threadTweets[i], i) + formatCacheInfo(threadTweets[i].cache));
+          parts.push("");
+          parts.push("---");
+          parts.push("");
+        }
+        const totalLikes = threadTweets.reduce((sum, t) => sum + t.likes, 0);
+        const totalRetweets = threadTweets.reduce((sum, t) => sum + t.retweets, 0);
+        parts.push(`**Thread stats:** ${threadTweets.length} tweets \xB7 ${formatNumber(totalLikes)} total likes \xB7 ${formatNumber(totalRetweets)} total retweets`);
+        if (syndicationUsed) {
+          parts.push("");
+          parts.push("*Thread children discovered via syndication timeline.*");
+        }
         return {
-          content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
+          content: [{ type: "text", text: parts.join("\n") }]
+        };
+      } catch (err) {
+        return {
+          content: [{ type: "text", text: `Error unrolling thread: ${err}` }],
           isError: true
         };
       }
-      return {
-        content: [{ type: "text", text: formatUser(data.user) + formatCacheInfo(data.cache) }]
-      };
-    } catch (err) {
-      return {
-        content: [{ type: "text", text: `Error fetching user: ${err}` }],
-        isError: true
-      };
     }
-  }
-);
-server.tool(
-  "download_media",
-  `Download media (images/videos) from a tweet to the local filesystem.
+  );
+  server.tool(
+    "read_user",
+    "Fetch an X/Twitter user profile. Accepts a URL, @handle, or plain username. Profiles are saved without expiry; set refresh=true for current data.",
+    {
+      user: external_exports3.string().describe("X/Twitter profile URL, @handle, or username"),
+      refresh: external_exports3.boolean().optional().default(false).describe("Fetch the current profile instead of the saved profile without expiry.")
+    },
+    async ({ user, refresh }) => {
+      const username = parseUserUrl(user);
+      if (!username) {
+        return {
+          content: [{ type: "text", text: `Could not parse username from: ${user}` }],
+          isError: true
+        };
+      }
+      try {
+        const data = await fetchUser(username, refresh);
+        if (data.code !== 200 || !data.user) {
+          return {
+            content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
+            isError: true
+          };
+        }
+        return {
+          content: [{ type: "text", text: formatUser(data.user) + formatCacheInfo(data.cache) }]
+        };
+      } catch (err) {
+        return {
+          content: [{ type: "text", text: `Error fetching user: ${err}` }],
+          isError: true
+        };
+      }
+    }
+  );
+  server.tool(
+    "download_media",
+    `Download media (images/videos) from a tweet to the local filesystem.
 
 Returns an array of downloaded files with local paths, dimensions, and sizes.
 Useful for archiving tweet media or feeding images into vision/OCR tools.
 
 Naming convention: {tweet_id}_{index}.{ext}
 Example: 1234567890_0.jpg, 1234567890_1.mp4`,
-  {
-    url: external_exports3.string().describe("X/Twitter URL or tweet ID"),
-    output_dir: external_exports3.string().describe("Directory to save media files (will be created if it doesn't exist)"),
-    media_type: external_exports3.enum(["images", "videos", "all"]).optional().default("all").describe("Which media types to download (default: all)"),
-    refresh: external_exports3.boolean().optional().default(false).describe("Refresh the saved tweet metadata before downloading. Media files are always downloaded.")
-  },
-  async ({ url: url2, output_dir, media_type, refresh }) => {
-    const parsed = parseTweetUrl(url2);
-    if (!parsed) {
-      return {
-        content: [{ type: "text", text: `Could not parse tweet URL or ID: ${url2}` }],
-        isError: true
-      };
-    }
-    try {
-      const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
-      if (data.code !== 200 || !data.tweet) {
+    {
+      url: external_exports3.string().describe("X/Twitter URL or tweet ID"),
+      output_dir: external_exports3.string().describe("Directory to save media files (will be created if it doesn't exist)"),
+      media_type: external_exports3.enum(["images", "videos", "all"]).optional().default("all").describe("Which media types to download (default: all)"),
+      refresh: external_exports3.boolean().optional().default(false).describe("Refresh the saved tweet metadata before downloading. Media files are always downloaded.")
+    },
+    async ({ url: url2, output_dir, media_type, refresh }) => {
+      const parsed = parseTweetUrl(url2);
+      if (!parsed) {
         return {
-          content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
+          content: [{ type: "text", text: `Could not parse tweet URL or ID: ${url2}` }],
           isError: true
         };
       }
-      const tweet = data.tweet;
-      if (!tweet.media) {
-        return {
-          content: [{ type: "text", text: `No media found in tweet ${tweet.id}` }]
-        };
-      }
-      await (0, import_promises.mkdir)(output_dir, { recursive: true });
-      const items = [];
-      if (media_type !== "videos" && tweet.media.photos?.length) {
-        for (const photo of tweet.media.photos) {
-          items.push({
-            type: "photo",
-            sourceUrl: photo.url,
-            width: photo.width,
-            height: photo.height
-          });
+      try {
+        const data = await fetchTweet(parsed.username, parsed.tweetId, refresh);
+        if (data.code !== 200 || !data.tweet) {
+          return {
+            content: [{ type: "text", text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
+            isError: true
+          };
         }
-      }
-      if (media_type !== "images" && tweet.media.videos?.length) {
-        for (const video of tweet.media.videos) {
-          items.push({
-            type: "video",
-            sourceUrl: video.url,
-            width: video.width,
-            height: video.height,
-            thumbnailUrl: video.thumbnail_url
-          });
+        const tweet = data.tweet;
+        if (!tweet.media) {
+          return {
+            content: [{ type: "text", text: `No media found in tweet ${tweet.id}` }]
+          };
         }
-      }
-      if (items.length === 0) {
-        return {
-          content: [{
-            type: "text",
-            text: `No ${media_type === "all" ? "" : media_type + " "}media found in tweet ${tweet.id}`
-          }]
-        };
-      }
-      const results = [];
-      const errors = [];
-      for (let idx = 0; idx < items.length; idx++) {
-        const item = items[idx];
-        try {
-          const res = await fetch(item.sourceUrl);
-          if (!res.ok) {
-            errors.push(`Failed to download ${item.sourceUrl}: HTTP ${res.status}`);
-            continue;
+        await (0, import_promises.mkdir)(output_dir, { recursive: true });
+        const items = [];
+        if (media_type !== "videos" && tweet.media.photos?.length) {
+          for (const photo of tweet.media.photos) {
+            items.push({
+              type: "photo",
+              sourceUrl: photo.url,
+              width: photo.width,
+              height: photo.height
+            });
           }
-          const buffer = Buffer.from(await res.arrayBuffer());
-          let ext = (0, import_node_path3.extname)(new URL(item.sourceUrl).pathname).split("?")[0];
-          if (!ext) {
-            const ct = res.headers.get("content-type") || "";
-            if (ct.includes("jpeg") || ct.includes("jpg")) ext = ".jpg";
-            else if (ct.includes("png")) ext = ".png";
-            else if (ct.includes("gif")) ext = ".gif";
-            else if (ct.includes("webp")) ext = ".webp";
-            else if (ct.includes("mp4")) ext = ".mp4";
-            else ext = item.type === "photo" ? ".jpg" : ".mp4";
+        }
+        if (media_type !== "images" && tweet.media.videos?.length) {
+          for (const video of tweet.media.videos) {
+            items.push({
+              type: "video",
+              sourceUrl: video.url,
+              width: video.width,
+              height: video.height,
+              thumbnailUrl: video.thumbnail_url
+            });
           }
-          const filename = `${tweet.id}_${idx}${ext}`;
-          const filepath = (0, import_node_path3.join)(output_dir, filename);
-          await (0, import_promises.writeFile)(filepath, buffer);
-          results.push({
-            path: filepath,
-            type: item.type,
-            width: item.width,
-            height: item.height,
-            size: buffer.length,
-            sourceUrl: item.sourceUrl
-          });
-        } catch (err) {
-          errors.push(`Error downloading ${item.sourceUrl}: ${err}`);
         }
-      }
-      const lines = [];
-      lines.push(`## Media Downloaded from Tweet ${tweet.id}`);
-      lines.push(`**Author:** @${tweet.author.screen_name}`);
-      lines.push("");
-      if (results.length > 0) {
-        lines.push(`**${results.length} file(s) saved to** \`${output_dir}\`
-`);
-        for (const r of results) {
-          const sizeStr = r.size >= 1e6 ? `${(r.size / 1e6).toFixed(1)}MB` : `${(r.size / 1e3).toFixed(0)}KB`;
-          lines.push(`- **${r.path}**`);
-          lines.push(`  ${r.type} \xB7 ${r.width}\xD7${r.height} \xB7 ${sizeStr}`);
+        if (items.length === 0) {
+          return {
+            content: [{
+              type: "text",
+              text: `No ${media_type === "all" ? "" : media_type + " "}media found in tweet ${tweet.id}`
+            }]
+          };
         }
-      }
-      if (errors.length > 0) {
+        const results = [];
+        const errors = [];
+        for (let idx = 0; idx < items.length; idx++) {
+          const item = items[idx];
+          try {
+            const res = await fetch(item.sourceUrl);
+            if (!res.ok) {
+              errors.push(`Failed to download ${item.sourceUrl}: HTTP ${res.status}`);
+              continue;
+            }
+            const buffer = Buffer.from(await res.arrayBuffer());
+            let ext = (0, import_node_path3.extname)(new URL(item.sourceUrl).pathname).split("?")[0];
+            if (!ext) {
+              const ct = res.headers.get("content-type") || "";
+              if (ct.includes("jpeg") || ct.includes("jpg")) ext = ".jpg";
+              else if (ct.includes("png")) ext = ".png";
+              else if (ct.includes("gif")) ext = ".gif";
+              else if (ct.includes("webp")) ext = ".webp";
+              else if (ct.includes("mp4")) ext = ".mp4";
+              else ext = item.type === "photo" ? ".jpg" : ".mp4";
+            }
+            const filename = `${tweet.id}_${idx}${ext}`;
+            const filepath = (0, import_node_path3.join)(output_dir, filename);
+            await (0, import_promises.writeFile)(filepath, buffer);
+            results.push({
+              path: filepath,
+              type: item.type,
+              width: item.width,
+              height: item.height,
+              size: buffer.length,
+              sourceUrl: item.sourceUrl
+            });
+          } catch (err) {
+            errors.push(`Error downloading ${item.sourceUrl}: ${err}`);
+          }
+        }
+        const lines = [];
+        lines.push(`## Media Downloaded from Tweet ${tweet.id}`);
+        lines.push(`**Author:** @${tweet.author.screen_name}`);
         lines.push("");
-        lines.push(`**Errors (${errors.length}):**`);
-        for (const e of errors) {
-          lines.push(`- ${e}`);
+        if (results.length > 0) {
+          lines.push(`**${results.length} file(s) saved to** \`${output_dir}\`
+`);
+          for (const r of results) {
+            const sizeStr = r.size >= 1e6 ? `${(r.size / 1e6).toFixed(1)}MB` : `${(r.size / 1e3).toFixed(0)}KB`;
+            lines.push(`- **${r.path}**`);
+            lines.push(`  ${r.type} \xB7 ${r.width}\xD7${r.height} \xB7 ${sizeStr}`);
+          }
         }
+        if (errors.length > 0) {
+          lines.push("");
+          lines.push(`**Errors (${errors.length}):**`);
+          for (const e of errors) {
+            lines.push(`- ${e}`);
+          }
+        }
+        return {
+          content: [{ type: "text", text: lines.join("\n") }]
+        };
+      } catch (err) {
+        return {
+          content: [{ type: "text", text: `Error downloading media: ${err}` }],
+          isError: true
+        };
       }
-      return {
-        content: [{ type: "text", text: lines.join("\n") }]
-      };
-    } catch (err) {
-      return {
-        content: [{ type: "text", text: `Error downloading media: ${err}` }],
-        isError: true
-      };
     }
-  }
-);
-server.tool(
-  "analyze_media",
-  `Extract text from an image using OCR (Tesseract.js).
+  );
+  server.tool(
+    "analyze_media",
+    `Extract text from an image using OCR (Tesseract.js).
 
 Accepts a local file path (from download_media) or an image URL.
 Returns extracted text content. Best for text-heavy images like
 paper screenshots, code snippets, diagrams with labels, and charts.
 
 For URLs, the image is fetched and processed in memory without saving to disk.`,
-  {
-    image: external_exports3.string().describe(
-      "Local file path to an image (from download_media), or an image URL (https://...)"
-    ),
-    lang: external_exports3.string().optional().default("eng").describe(
-      "Tesseract language code (default: eng). Examples: eng, fra, deu, spa, chi_sim, jpn"
-    )
-  },
-  async ({ image, lang }) => {
-    try {
-      let imageInput;
-      if (image.startsWith("http://") || image.startsWith("https://")) {
-        const res = await fetch(image);
-        if (!res.ok) {
-          return {
-            content: [
-              {
-                type: "text",
-                text: `Failed to fetch image: HTTP ${res.status} ${res.statusText}`
-              }
-            ],
-            isError: true
-          };
-        }
-        imageInput = Buffer.from(await res.arrayBuffer());
-      } else {
-        try {
-          imageInput = await (0, import_promises.readFile)(image);
-        } catch (err) {
-          return {
-            content: [
-              {
-                type: "text",
-                text: `Could not read file: ${image}
+    {
+      image: external_exports3.string().describe(
+        "Local file path to an image (from download_media), or an image URL (https://...)"
+      ),
+      lang: external_exports3.string().optional().default("eng").describe(
+        "Tesseract language code (default: eng). Examples: eng, fra, deu, spa, chi_sim, jpn"
+      )
+    },
+    async ({ image, lang }) => {
+      try {
+        let imageInput;
+        if (image.startsWith("http://") || image.startsWith("https://")) {
+          const res = await fetch(image);
+          if (!res.ok) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `Failed to fetch image: HTTP ${res.status} ${res.statusText}`
+                }
+              ],
+              isError: true
+            };
+          }
+          imageInput = Buffer.from(await res.arrayBuffer());
+        } else {
+          try {
+            imageInput = await (0, import_promises.readFile)(image);
+          } catch (err) {
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: `Could not read file: ${image}
 ${err}`
-              }
-            ],
-            isError: true
-          };
+                }
+              ],
+              isError: true
+            };
+          }
         }
-      }
-      const {
-        data: { text, confidence }
-      } = await import_tesseract.default.recognize(imageInput, lang);
-      const trimmedText = text.trim();
-      if (!trimmedText) {
-        return {
-          content: [
-            {
-              type: "text",
-              text: `## OCR Result
+        const {
+          data: { text, confidence }
+        } = await import_tesseract.default.recognize(imageInput, lang);
+        const trimmedText = text.trim();
+        if (!trimmedText) {
+          return {
+            content: [
+              {
+                type: "text",
+                text: `## OCR Result
 
 **Source:** \`${image}\`
 **Language:** ${lang}
 **Confidence:** ${confidence?.toFixed(1) ?? "N/A"}%
 
 No text detected in this image.`
-            }
-          ]
+              }
+            ]
+          };
+        }
+        const lines = [];
+        lines.push(`## OCR Result`);
+        lines.push("");
+        lines.push(`**Source:** \`${image}\``);
+        lines.push(`**Language:** ${lang}`);
+        lines.push(`**Confidence:** ${confidence?.toFixed(1) ?? "N/A"}%`);
+        lines.push(`**Characters:** ${trimmedText.length}`);
+        lines.push("");
+        lines.push("### Extracted Text");
+        lines.push("");
+        lines.push("```");
+        lines.push(trimmedText);
+        lines.push("```");
+        return {
+          content: [{ type: "text", text: lines.join("\n") }]
+        };
+      } catch (err) {
+        return {
+          content: [
+            { type: "text", text: `Error analyzing media: ${err}` }
+          ],
+          isError: true
         };
       }
-      const lines = [];
-      lines.push(`## OCR Result`);
-      lines.push("");
-      lines.push(`**Source:** \`${image}\``);
-      lines.push(`**Language:** ${lang}`);
-      lines.push(`**Confidence:** ${confidence?.toFixed(1) ?? "N/A"}%`);
-      lines.push(`**Characters:** ${trimmedText.length}`);
-      lines.push("");
-      lines.push("### Extracted Text");
-      lines.push("");
-      lines.push("```");
-      lines.push(trimmedText);
-      lines.push("```");
-      return {
-        content: [{ type: "text", text: lines.join("\n") }]
-      };
-    } catch (err) {
-      return {
-        content: [
-          { type: "text", text: `Error analyzing media: ${err}` }
-        ],
-        isError: true
-      };
+    }
+  );
+}
+function parseArgs() {
+  const args = process.argv.slice(2);
+  let transport = "stdio";
+  let host = "127.0.0.1";
+  let port = 8782;
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--transport" && i + 1 < args.length) {
+      transport = args[++i];
+    } else if (args[i] === "--host" && i + 1 < args.length) {
+      host = args[++i];
+    } else if (args[i] === "--port" && i + 1 < args.length) {
+      port = parseInt(args[++i], 10);
     }
   }
-);
+  return { transport, host, port };
+}
 async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const { transport, host, port } = parseArgs();
+  if (transport === "streamable-http" || transport === "http") {
+    const httpServer = (0, import_node_http.createServer)(async (req, res) => {
+      try {
+        if (req.url === "/healthz") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ status: "ok", server: "fxtwitter", version: VERSION, mcp_path: "/mcp" }));
+          return;
+        }
+        if (req.url === "/mcp" || req.url?.startsWith("/mcp?")) {
+          const mcpServer = createServer();
+          const httpTransport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: void 0
+          });
+          await mcpServer.connect(httpTransport);
+          await httpTransport.handleRequest(req, res);
+          res.on("close", () => {
+            httpTransport.close().catch(() => {
+            });
+            mcpServer.close().catch(() => {
+            });
+          });
+          return;
+        }
+        res.writeHead(404, { "Content-Type": "text/plain" }).end("Not Found");
+      } catch (err) {
+        console.error("HTTP error:", err);
+        if (!res.headersSent) {
+          res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
+        }
+      }
+    });
+    httpServer.listen(port, host, () => {
+      console.error(`FxTwitter MCP server ${VERSION} listening on http://${host}:${port}/mcp; SQLite cache ${cache.enabled ? cache.path : "unavailable"}`);
+    });
+    return;
+  }
+  const server = createServer();
+  const stdioTransport = new StdioServerTransport();
+  await server.connect(stdioTransport);
   console.error(`FxTwitter MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
 main().catch((err) => {

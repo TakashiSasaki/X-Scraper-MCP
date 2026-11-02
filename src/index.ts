@@ -2,6 +2,8 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { createServer as createHttpServer } from "node:http";
 import { z } from "zod";
 import { mkdir, writeFile, readFile } from "node:fs/promises";
 import { join, extname } from "node:path";
@@ -392,11 +394,16 @@ function formatUser(user: FxTweetAuthor): string {
 
 // ── MCP Server ─────────────────────────────────────────────────────────────
 
-const server = new McpServer({
-  name: "fxtwitter",
-  version: VERSION,
-});
+function createServer(): McpServer {
+  const server = new McpServer({
+    name: "fxtwitter",
+    version: VERSION,
+  });
+  registerTools(server);
+  return server;
+}
 
+function registerTools(server: McpServer) {
 // ── read_tweet ─────────────────────────────────────────────────────────────
 
 server.tool(
@@ -935,11 +942,70 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
   }
 );
 
+} // end registerTools
+
 // ── Start Server ───────────────────────────────────────────────────────────
 
+function parseArgs() {
+  const args = process.argv.slice(2);
+  let transport = "stdio";
+  let host = "127.0.0.1";
+  let port = 8782;
+
+  for (let i = 0; i < args.length; i++) {
+    if (args[i] === "--transport" && i + 1 < args.length) {
+      transport = args[++i];
+    } else if (args[i] === "--host" && i + 1 < args.length) {
+      host = args[++i];
+    } else if (args[i] === "--port" && i + 1 < args.length) {
+      port = parseInt(args[++i], 10);
+    }
+  }
+  return { transport, host, port };
+}
+
 async function main() {
-  const transport = new StdioServerTransport();
-  await server.connect(transport);
+  const { transport, host, port } = parseArgs();
+
+  if (transport === "streamable-http" || transport === "http") {
+    const httpServer = createHttpServer(async (req, res) => {
+      try {
+        if (req.url === "/healthz") {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ status: "ok", server: "fxtwitter", version: VERSION, mcp_path: "/mcp" }));
+          return;
+        }
+        if (req.url === "/mcp" || req.url?.startsWith("/mcp?")) {
+          const mcpServer = createServer();
+          const httpTransport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined,
+          });
+          await mcpServer.connect(httpTransport);
+          await httpTransport.handleRequest(req, res);
+          res.on("close", () => {
+            httpTransport.close().catch(() => {});
+            mcpServer.close().catch(() => {});
+          });
+          return;
+        }
+        res.writeHead(404, { "Content-Type": "text/plain" }).end("Not Found");
+      } catch (err) {
+        console.error("HTTP error:", err);
+        if (!res.headersSent) {
+          res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
+        }
+      }
+    });
+
+    httpServer.listen(port, host, () => {
+      console.error(`FxTwitter MCP server ${VERSION} listening on http://${host}:${port}/mcp; SQLite cache ${cache.enabled ? cache.path : "unavailable"}`);
+    });
+    return;
+  }
+
+  const server = createServer();
+  const stdioTransport = new StdioServerTransport();
+  await server.connect(stdioTransport);
   console.error(`FxTwitter MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
 
