@@ -11,6 +11,8 @@ import Tesseract from "tesseract.js";
 
 import { FxTwitterClient } from "./api.js";
 import { SqliteCache, formatCacheInfo, type CacheInfo } from "./cache.js";
+import { performance } from "node:perf_hooks";
+import { attachResponseCapture, describeMessage, getClientIp, readJsonBody, scanResponses } from "./callLog.js";
 import { serverVersion } from "./version.js";
 import type { FxTweetAuthor, FxTweet, FxArticle, FxArticleEntity } from "./types.js";
 
@@ -985,11 +987,82 @@ async function main() {
           res.end(JSON.stringify({ status: "ok", server: "fxtwitter", version: VERSION, mcp_path: "/mcp" }));
           return;
         }
+        if (req.method === "HEAD" && (req.url === "/mcp" || req.url?.startsWith("/mcp?"))) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end();
+          return;
+        }
         if (req.url === "/mcp" || req.url?.startsWith("/mcp?")) {
+          const start = performance.now();
+          const client = getClientIp(req);
           const mcpServer = createServer();
           const httpTransport = new StreamableHTTPServerTransport({
             sessionIdGenerator: undefined,
           });
+
+          if (req.method === "POST") {
+            const { parsed } = await readJsonBody(req);
+            const batch = Array.isArray(parsed) ? parsed : [parsed];
+            const infos = batch.filter((m) => m !== undefined).map(describeMessage);
+            if (infos.length === 0) {
+              infos.push({ method: "invalid_payload", id: null });
+            }
+            const wantedIds = new Set(infos.filter((i) => i.id !== null && i.id !== undefined).map((i) => i.id));
+            const capture = attachResponseCapture(res);
+
+            let logged = false;
+            const logOutcome = () => {
+              if (logged) return;
+              logged = true;
+              const elapsedMs = Math.round(performance.now() - start);
+              const outcomes = scanResponses(capture.getCapturedText(), wantedIds);
+              for (const info of infos) {
+                const outcome =
+                  outcomes.get(info.id) ??
+                  (info.id === null || info.id === undefined
+                    ? "accepted"
+                    : res.statusCode >= 400
+                      ? "http_error"
+                      : "n/a");
+                console.error(
+                  `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
+                );
+              }
+            };
+            res.on("finish", logOutcome);
+            res.on("close", logOutcome);
+
+            await mcpServer.connect(httpTransport);
+            await httpTransport.handleRequest(req, res, parsed);
+            res.on("close", () => {
+              httpTransport.close().catch(() => {});
+              mcpServer.close().catch(() => {});
+            });
+            return;
+          }
+
+          if (req.method === "GET") {
+            let logged = false;
+            const logOutcome = () => {
+              if (logged) return;
+              logged = true;
+              const elapsedMs = Math.round(performance.now() - start);
+              console.error(
+                `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, client })}`
+              );
+            };
+            res.on("finish", logOutcome);
+            res.on("close", logOutcome);
+
+            await mcpServer.connect(httpTransport);
+            await httpTransport.handleRequest(req, res);
+            res.on("close", () => {
+              httpTransport.close().catch(() => {});
+              mcpServer.close().catch(() => {});
+            });
+            return;
+          }
+
           await mcpServer.connect(httpTransport);
           await httpTransport.handleRequest(req, res);
           res.on("close", () => {

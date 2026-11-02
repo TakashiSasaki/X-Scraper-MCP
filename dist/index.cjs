@@ -35535,6 +35535,120 @@ function formatCacheInfo(info) {
 *Data fetched: ${new Date(info.fetchedAt).toISOString()} (${info.cached ? "saved response" : "upstream response"}). Saved data has no expiry; use refresh=true to fetch again.*`;
 }
 
+// src/index.ts
+var import_node_perf_hooks = require("node:perf_hooks");
+
+// src/callLog.ts
+var MAX_BODY = 4 * 1024 * 1024;
+var MAX_RESP_SCAN = 256 * 1024;
+function describeMessage(msg) {
+  if (!msg || typeof msg !== "object") {
+    return { method: "?" };
+  }
+  const obj = msg;
+  const info = {
+    method: typeof obj.method === "string" ? obj.method : "response",
+    id: obj.id ?? null
+  };
+  const params = obj.params;
+  if (obj.method === "tools/call" && params && typeof params === "object") {
+    if (typeof params.name === "string") {
+      info.tool = params.name;
+    }
+    const args = params.arguments;
+    if (args && typeof args === "object" && !Array.isArray(args)) {
+      info.arg_keys = Object.keys(args).sort();
+    } else {
+      info.arg_keys = [];
+    }
+  }
+  return info;
+}
+function scanResponses(text, wantedIds) {
+  const out = /* @__PURE__ */ new Map();
+  const chunks = [];
+  const trimmed = text.trimStart();
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    chunks.push(text);
+  } else {
+    for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith("data:")) {
+        chunks.push(line.slice(5).trim());
+      }
+    }
+  }
+  for (const chunk of chunks) {
+    if (!chunk) continue;
+    try {
+      const parsed = JSON.parse(chunk);
+      const items = Array.isArray(parsed) ? parsed : [parsed];
+      for (const item of items) {
+        if (!item || typeof item !== "object" || !wantedIds.has(item.id)) continue;
+        if ("error" in item) {
+          out.set(item.id, "rpc_error");
+        } else if (item.result && typeof item.result === "object" && item.result.isError) {
+          out.set(item.id, "tool_error");
+        } else {
+          out.set(item.id, "ok");
+        }
+      }
+    } catch {
+    }
+  }
+  return out;
+}
+async function readJsonBody(req) {
+  const chunks = [];
+  let totalLength = 0;
+  for await (const chunk of req) {
+    const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+    chunks.push(buf);
+    totalLength += buf.length;
+    if (totalLength > MAX_BODY) break;
+  }
+  const raw = Buffer.concat(chunks).toString("utf8");
+  let parsed = void 0;
+  if (raw.trim()) {
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = void 0;
+    }
+  }
+  return { raw, parsed };
+}
+function attachResponseCapture(res) {
+  let captured = Buffer.alloc(0);
+  const origWrite = res.write.bind(res);
+  const origEnd = res.end.bind(res);
+  res.write = function(chunk, ...args) {
+    if (chunk && captured.length < MAX_RESP_SCAN) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const remaining = MAX_RESP_SCAN - captured.length;
+      captured = Buffer.concat([captured, buf.subarray(0, remaining)]);
+    }
+    return origWrite(chunk, ...args);
+  };
+  res.end = function(chunk, ...args) {
+    if (chunk && captured.length < MAX_RESP_SCAN) {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      const remaining = MAX_RESP_SCAN - captured.length;
+      captured = Buffer.concat([captured, buf.subarray(0, remaining)]);
+    }
+    return origEnd(chunk, ...args);
+  };
+  return {
+    getCapturedText: () => captured.toString("utf8")
+  };
+}
+function getClientIp(req) {
+  const forwarded = req.headers["x-forwarded-for"];
+  if (typeof forwarded === "string" && forwarded.trim()) {
+    return forwarded.split(",")[0].trim();
+  }
+  return req.socket.remoteAddress || "?";
+}
+
 // src/version.ts
 var import_node_child_process = require("node:child_process");
 var import_node_fs2 = require("node:fs");
@@ -36326,11 +36440,74 @@ async function main() {
           res.end(JSON.stringify({ status: "ok", server: "fxtwitter", version: VERSION, mcp_path: "/mcp" }));
           return;
         }
+        if (req.method === "HEAD" && (req.url === "/mcp" || req.url?.startsWith("/mcp?"))) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end();
+          return;
+        }
         if (req.url === "/mcp" || req.url?.startsWith("/mcp?")) {
+          const start = import_node_perf_hooks.performance.now();
+          const client = getClientIp(req);
           const mcpServer = createServer();
           const httpTransport = new StreamableHTTPServerTransport({
             sessionIdGenerator: void 0
           });
+          if (req.method === "POST") {
+            const { parsed } = await readJsonBody(req);
+            const batch = Array.isArray(parsed) ? parsed : [parsed];
+            const infos = batch.filter((m) => m !== void 0).map(describeMessage);
+            if (infos.length === 0) {
+              infos.push({ method: "invalid_payload", id: null });
+            }
+            const wantedIds = new Set(infos.filter((i) => i.id !== null && i.id !== void 0).map((i) => i.id));
+            const capture = attachResponseCapture(res);
+            let logged = false;
+            const logOutcome = () => {
+              if (logged) return;
+              logged = true;
+              const elapsedMs = Math.round(import_node_perf_hooks.performance.now() - start);
+              const outcomes = scanResponses(capture.getCapturedText(), wantedIds);
+              for (const info of infos) {
+                const outcome = outcomes.get(info.id) ?? (info.id === null || info.id === void 0 ? "accepted" : res.statusCode >= 400 ? "http_error" : "n/a");
+                console.error(
+                  `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
+                );
+              }
+            };
+            res.on("finish", logOutcome);
+            res.on("close", logOutcome);
+            await mcpServer.connect(httpTransport);
+            await httpTransport.handleRequest(req, res, parsed);
+            res.on("close", () => {
+              httpTransport.close().catch(() => {
+              });
+              mcpServer.close().catch(() => {
+              });
+            });
+            return;
+          }
+          if (req.method === "GET") {
+            let logged = false;
+            const logOutcome = () => {
+              if (logged) return;
+              logged = true;
+              const elapsedMs = Math.round(import_node_perf_hooks.performance.now() - start);
+              console.error(
+                `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, client })}`
+              );
+            };
+            res.on("finish", logOutcome);
+            res.on("close", logOutcome);
+            await mcpServer.connect(httpTransport);
+            await httpTransport.handleRequest(req, res);
+            res.on("close", () => {
+              httpTransport.close().catch(() => {
+              });
+              mcpServer.close().catch(() => {
+              });
+            });
+            return;
+          }
           await mcpServer.connect(httpTransport);
           await httpTransport.handleRequest(req, res);
           res.on("close", () => {

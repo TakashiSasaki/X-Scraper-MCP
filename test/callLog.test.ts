@@ -1,0 +1,181 @@
+import assert from "node:assert/strict";
+import http from "node:http";
+import { test } from "node:test";
+import {
+  attachResponseCapture,
+  describeMessage,
+  getClientIp,
+  readJsonBody,
+  scanResponses,
+} from "../src/callLog.js";
+
+test("describeMessage: extracts method, tool name, and arg keys without values", () => {
+  const req = {
+    jsonrpc: "2.0",
+    id: 123,
+    method: "tools/call",
+    params: {
+      name: "read_tweet",
+      arguments: {
+        url: "https://x.com/user/status/123",
+        refresh: true,
+        apiKey: "SUPER_SECRET_TOKEN",
+      },
+    },
+  };
+
+  const info = describeMessage(req);
+  assert.equal(info.method, "tools/call");
+  assert.equal(info.id, 123);
+  assert.equal(info.tool, "read_tweet");
+  assert.deepEqual(info.arg_keys, ["apiKey", "refresh", "url"]);
+  assert.equal(JSON.stringify(info).includes("SUPER_SECRET_TOKEN"), false);
+  assert.equal(JSON.stringify(info).includes("https://x.com"), false);
+});
+
+test("describeMessage: handles notifications, missing params, and invalid input", () => {
+  assert.deepEqual(describeMessage(null), { method: "?" });
+  assert.deepEqual(describeMessage("invalid"), { method: "?" });
+
+  const notif = describeMessage({ jsonrpc: "2.0", method: "notifications/initialized" });
+  assert.equal(notif.method, "notifications/initialized");
+  assert.equal(notif.id, null);
+  assert.equal(notif.tool, undefined);
+
+  const emptyCall = describeMessage({ jsonrpc: "2.0", id: 1, method: "tools/call" });
+  assert.equal(emptyCall.tool, undefined);
+  assert.equal(emptyCall.arg_keys, undefined);
+});
+
+test("scanResponses: scans JSON and SSE outputs for success, tool_error, and rpc_error", () => {
+  const wanted = new Set([1, 2, 3, 4]);
+
+  const sseData = [
+    `event: message`,
+    `data: {"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2024-11-05"}}`,
+    ``,
+    `event: message`,
+    `data: {"jsonrpc":"2.0","id":2,"result":{"isError":true,"content":[{"type":"text","text":"error"}]}}`,
+    ``,
+    `event: message`,
+    `data: {"jsonrpc":"2.0","id":3,"error":{"code":-32601,"message":"Method not found"}}`,
+    ``,
+    `event: message`,
+    `data: {"jsonrpc":"2.0","id":99,"result":{"ignored":true}}`,
+  ].join("\n");
+
+  const outcomes = scanResponses(sseData, wanted);
+  assert.equal(outcomes.get(1), "ok");
+  assert.equal(outcomes.get(2), "tool_error");
+  assert.equal(outcomes.get(3), "rpc_error");
+  assert.equal(outcomes.has(99), false);
+
+  // Plain JSON
+  const plainJson = JSON.stringify({ jsonrpc: "2.0", id: 4, result: { ok: true } });
+  const plainOutcomes = scanResponses(plainJson, wanted);
+  assert.equal(plainOutcomes.get(4), "ok");
+});
+
+test("readJsonBody and attachResponseCapture: captures streams accurately", async () => {
+  const server = http.createServer(async (req, res) => {
+    const { parsed } = await readJsonBody(req);
+    const capture = attachResponseCapture(res);
+
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.write(JSON.stringify({ received: parsed }));
+    res.end();
+
+    assert.equal(capture.getCapturedText().includes("received"), true);
+  });
+
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as any).port;
+
+  const resp = await fetch(`http://127.0.0.1:${port}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ hello: "world" }),
+  });
+  const body = (await resp.json()) as any;
+  assert.deepEqual(body.received, { hello: "world" });
+
+  server.close();
+});
+
+test("getClientIp: prefers X-Forwarded-For over socket remoteAddress", () => {
+  const req1 = {
+    headers: { "x-forwarded-for": "203.0.113.195, 70.41.3.18" },
+    socket: { remoteAddress: "127.0.0.1" },
+  } as unknown as http.IncomingMessage;
+  assert.equal(getClientIp(req1), "203.0.113.195");
+
+  const req2 = {
+    headers: {},
+    socket: { remoteAddress: "192.168.1.10" },
+  } as unknown as http.IncomingMessage;
+  assert.equal(getClientIp(req2), "192.168.1.10");
+
+  const req3 = {
+    headers: {},
+    socket: {},
+  } as unknown as http.IncomingMessage;
+  assert.equal(getClientIp(req3), "?");
+});
+
+test("HTTP transport: handles HEAD /mcp probe and logs POST requests to stderr", async () => {
+  const { spawn } = await import("node:child_process");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const port = 18780 + Math.floor(Math.random() * 500);
+
+  const proc = spawn(process.execPath, [join(root, "dist/index.js"), "--transport", "streamable-http", "--port", String(port)], {
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+
+  const stderrChunks: string[] = [];
+  proc.stderr.on("data", (chunk) => stderrChunks.push(chunk.toString("utf8")));
+
+  // Wait for server to listen
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timeout waiting for server startup")), 5000);
+    const check = () => {
+      if (stderrChunks.some((c) => c.includes("listening on http://"))) {
+        clearTimeout(timer);
+        resolve();
+      } else {
+        setTimeout(check, 50);
+      }
+    };
+    check();
+  });
+
+  try {
+    // 1. HEAD probe
+    const headResp = await fetch(`http://127.0.0.1:${port}/mcp`, { method: "HEAD" });
+    assert.equal(headResp.status, 200);
+
+    // 2. POST initialize
+    const initPayload = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1.0" } },
+    };
+    const postResp = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify(initPayload),
+    });
+    assert.equal(postResp.status, 200);
+
+    // Wait for log line
+    await new Promise((r) => setTimeout(r, 100));
+    const allStderr = stderrChunks.join("");
+    assert.match(allStderr, /mcp_call .*"method":\s*"initialize"/);
+    assert.match(allStderr, /"outcome":\s*"ok"/);
+  } finally {
+    proc.kill();
+  }
+});
