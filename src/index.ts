@@ -5,8 +5,9 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { createServer as createHttpServer } from "node:http";
 import { z } from "zod";
-import { mkdir, writeFile, readFile } from "node:fs/promises";
-import { join, extname } from "node:path";
+import { mkdir, writeFile, readFile, access } from "node:fs/promises";
+import { join, extname, dirname } from "node:path";
+import { createRequire } from "node:module";
 import Tesseract from "tesseract.js";
 
 import { FxTwitterClient } from "./api.js";
@@ -21,6 +22,18 @@ if (process.argv.includes("--version") || process.argv.includes("-v")) {
   console.log(VERSION);
   process.exit(0);
 }
+function getTesseractWorkerOptions(): { workerPath?: string } {
+  try {
+    const entryFile = process.argv[1] || join(process.cwd(), "package.json");
+    const req = createRequire(entryFile);
+    const tessPkg = req.resolve("tesseract.js");
+    const workerPath = join(dirname(tessPkg), "worker-script", "node", "index.js");
+    return { workerPath };
+  } catch {
+    return {};
+  }
+}
+
 const cache = new SqliteCache();
 const api = new FxTwitterClient(cache);
 process.on("exit", () => cache.close());
@@ -31,10 +44,11 @@ process.on("exit", () => cache.close());
  * Extract tweet ID and optional username from various X/Twitter URL formats.
  * Supports: x.com, twitter.com, fxtwitter.com, vxtwitter.com, fixvx.com
  */
-function parseTweetUrl(input: string): { username: string; tweetId: string } | null {
+function parseTweetUrl(input: string): { username: string; tweetId: string; photoIndex?: number } | null {
+  const trimmed = input.trim();
   // If it's just a numeric ID
-  if (/^\d+$/.test(input.trim())) {
-    return { username: "i", tweetId: input.trim() };
+  if (/^\d+$/.test(trimmed)) {
+    return { username: "i", tweetId: trimmed };
   }
 
   const patterns = [
@@ -42,12 +56,50 @@ function parseTweetUrl(input: string): { username: string; tweetId: string } | n
   ];
 
   for (const pattern of patterns) {
-    const match = input.match(pattern);
+    const match = trimmed.match(pattern);
     if (match) {
-      return { username: match[1], tweetId: match[2] };
+      const photoMatch = trimmed.match(/\/photo\/(\d+)/i);
+      const photoIndex = photoMatch ? parseInt(photoMatch[1], 10) - 1 : undefined;
+      return { username: match[1], tweetId: match[2], photoIndex };
     }
   }
   return null;
+}
+
+interface InlineImageContent {
+  type: "image";
+  data: string;
+  mimeType: string;
+}
+
+async function fetchImageContent(
+  url: string,
+  maxBytes = 8 * 1024 * 1024
+): Promise<InlineImageContent | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const arrayBuffer = await res.arrayBuffer();
+    if (arrayBuffer.byteLength > maxBytes) return null;
+    const buffer = Buffer.from(arrayBuffer);
+    let mimeType = res.headers.get("content-type") || "";
+    mimeType = mimeType.split(";")[0].trim().toLowerCase();
+    if (!mimeType.startsWith("image/")) {
+      const ext = extname(new URL(url).pathname).split("?")[0].toLowerCase();
+      if (ext === ".jpg" || ext === ".jpeg") mimeType = "image/jpeg";
+      else if (ext === ".png") mimeType = "image/png";
+      else if (ext === ".webp") mimeType = "image/webp";
+      else if (ext === ".gif") mimeType = "image/gif";
+      else mimeType = "image/jpeg";
+    }
+    return {
+      type: "image",
+      data: buffer.toString("base64"),
+      mimeType,
+    };
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -338,7 +390,8 @@ function formatTweet(tweet: FxTweet, index?: number): string {
     if (tweet.media.videos?.length) {
       parts.push(`**Videos:** ${tweet.media.videos.length} video(s)`);
       for (const video of tweet.media.videos) {
-        parts.push(`  - ${video.type}: ${video.url}`);
+        const thumb = video.thumbnail_url ? ` (thumbnail: ${video.thumbnail_url})` : "";
+        parts.push(`  - ${video.type}: ${video.url}${thumb}`);
       }
       parts.push("");
     }
@@ -419,9 +472,10 @@ server.tool(
   {
     url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
     refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry."),
+    include_media: z.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for tweet photos so multimodal models can view them directly."),
   },
   READ_ONLY,
-  async ({ url, refresh }) => {
+  async ({ url, refresh, include_media }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
       return {
@@ -438,9 +492,24 @@ server.tool(
           isError: true,
         };
       }
-      return {
-        content: [{ type: "text" as const, text: formatTweet(data.tweet) + formatCacheInfo(data.cache) }],
-      };
+
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; data: string; mimeType: string }
+      > = [
+        { type: "text" as const, text: formatTweet(data.tweet) + formatCacheInfo(data.cache) },
+      ];
+
+      if (include_media && data.tweet.media?.photos?.length) {
+        for (const photo of data.tweet.media.photos) {
+          const img = await fetchImageContent(photo.url);
+          if (img) {
+            content.push(img);
+          }
+        }
+      }
+
+      return { content };
     } catch (err) {
       return {
         content: [{ type: "text" as const, text: `Error fetching tweet: ${err}` }],
@@ -672,25 +741,44 @@ server.tool(
 
 server.tool(
   "download_media",
-  `Download media (images/videos) from a tweet to the local filesystem.
+  `Download media (images/videos) from a tweet to the local filesystem or retrieve media URLs and inline images.
 
-Returns an array of downloaded files with local paths, dimensions, and sizes.
-Useful for archiving tweet media or feeding images into vision/OCR tools.
+Returns media items with direct URLs, dimensions, types, and optionally downloaded local file paths and inline image blocks.
+Useful for archiving tweet media or feeding images directly into multimodal LLMs or vision/OCR tools.
 
-Naming convention: {tweet_id}_{index}.{ext}
+When output_dir is omitted, media files are not saved to disk; direct URLs and inline image blocks are returned.
+When output_dir is provided, files are saved using the naming convention: {tweet_id}_{index}.{ext}
 Example: 1234567890_0.jpg, 1234567890_1.mp4`,
   {
     url: z.string().describe("X/Twitter URL or tweet ID"),
-    output_dir: z.string().describe("Directory to save media files (will be created if it doesn't exist)"),
+    output_dir: z
+      .string()
+      .optional()
+      .describe(
+        "Directory to save media files (optional; if omitted, files are not saved to disk)"
+      ),
     media_type: z
       .enum(["images", "videos", "all"])
       .optional()
       .default("all")
       .describe("Which media types to download (default: all)"),
-    refresh: z.boolean().optional().default(false).describe("Refresh the saved tweet metadata before downloading. Media files are always downloaded."),
+    refresh: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        "Refresh the saved tweet metadata before downloading. Media files are always downloaded."
+      ),
+    inline_images: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "If true (default), returns inline image blocks for photos so multimodal models can view them directly."
+      ),
   },
   READ_ONLY,
-  async ({ url, output_dir, media_type, refresh }) => {
+  async ({ url, output_dir, media_type, refresh, inline_images }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
       return {
@@ -715,8 +803,10 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
         };
       }
 
-      // Ensure output directory exists
-      await mkdir(output_dir, { recursive: true });
+      if (output_dir) {
+        // Ensure output directory exists
+        await mkdir(output_dir, { recursive: true });
+      }
 
       interface MediaItem {
         type: "photo" | "video";
@@ -760,70 +850,127 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
         };
       }
 
-      const results: Array<{
-        path: string;
-        type: string;
+      interface ProcessedItem {
+        type: "photo" | "video";
+        sourceUrl: string;
         width: number;
         height: number;
-        size: number;
-        sourceUrl: string;
-      }> = [];
+        thumbnailUrl?: string;
+        path?: string;
+        size?: number;
+        imageContent?: InlineImageContent;
+      }
+
+      const processed: ProcessedItem[] = [];
       const errors: string[] = [];
 
       for (let idx = 0; idx < items.length; idx++) {
         const item = items[idx];
         try {
-          const res = await fetch(item.sourceUrl);
-          if (!res.ok) {
-            errors.push(`Failed to download ${item.sourceUrl}: HTTP ${res.status}`);
-            continue;
+          let buffer: Buffer | null = null;
+          let mimeType = "";
+
+          // Fetch if output_dir is given or if inline_images is true for photos
+          if (output_dir || (inline_images && item.type === "photo")) {
+            const res = await fetch(item.sourceUrl);
+            if (!res.ok) {
+              errors.push(`Failed to download ${item.sourceUrl}: HTTP ${res.status}`);
+              processed.push({
+                type: item.type,
+                sourceUrl: item.sourceUrl,
+                width: item.width,
+                height: item.height,
+                thumbnailUrl: item.thumbnailUrl,
+              });
+              continue;
+            }
+
+            buffer = Buffer.from(await res.arrayBuffer());
+            mimeType = res.headers.get("content-type") || "";
           }
 
-          const buffer = Buffer.from(await res.arrayBuffer());
+          let filepath: string | undefined;
+          if (output_dir && buffer) {
+            // Determine extension from URL or content-type
+            let ext = extname(new URL(item.sourceUrl).pathname).split("?")[0];
+            if (!ext) {
+              const ct = mimeType.toLowerCase();
+              if (ct.includes("jpeg") || ct.includes("jpg")) ext = ".jpg";
+              else if (ct.includes("png")) ext = ".png";
+              else if (ct.includes("gif")) ext = ".gif";
+              else if (ct.includes("webp")) ext = ".webp";
+              else if (ct.includes("mp4")) ext = ".mp4";
+              else ext = item.type === "photo" ? ".jpg" : ".mp4";
+            }
 
-          // Determine extension from URL or content-type
-          let ext = extname(new URL(item.sourceUrl).pathname).split("?")[0];
-          if (!ext) {
-            const ct = res.headers.get("content-type") || "";
-            if (ct.includes("jpeg") || ct.includes("jpg")) ext = ".jpg";
-            else if (ct.includes("png")) ext = ".png";
-            else if (ct.includes("gif")) ext = ".gif";
-            else if (ct.includes("webp")) ext = ".webp";
-            else if (ct.includes("mp4")) ext = ".mp4";
-            else ext = item.type === "photo" ? ".jpg" : ".mp4";
+            const filename = `${tweet.id}_${idx}${ext}`;
+            filepath = join(output_dir, filename);
+            await writeFile(filepath, buffer);
           }
 
-          const filename = `${tweet.id}_${idx}${ext}`;
-          const filepath = join(output_dir, filename);
-          await writeFile(filepath, buffer);
+          let imgBlock: InlineImageContent | undefined;
+          if (inline_images && item.type === "photo" && buffer) {
+            let finalMime = mimeType.split(";")[0].trim().toLowerCase();
+            if (!finalMime.startsWith("image/")) {
+              const ext = extname(new URL(item.sourceUrl).pathname).split("?")[0].toLowerCase();
+              if (ext === ".jpg" || ext === ".jpeg") finalMime = "image/jpeg";
+              else if (ext === ".png") finalMime = "image/png";
+              else if (ext === ".webp") finalMime = "image/webp";
+              else if (ext === ".gif") finalMime = "image/gif";
+              else finalMime = "image/jpeg";
+            }
+            imgBlock = {
+              type: "image",
+              data: buffer.toString("base64"),
+              mimeType: finalMime,
+            };
+          }
 
-          results.push({
-            path: filepath,
+          processed.push({
             type: item.type,
+            sourceUrl: item.sourceUrl,
             width: item.width,
             height: item.height,
-            size: buffer.length,
-            sourceUrl: item.sourceUrl,
+            thumbnailUrl: item.thumbnailUrl,
+            path: filepath,
+            size: buffer ? buffer.length : undefined,
+            imageContent: imgBlock,
           });
         } catch (err) {
           errors.push(`Error downloading ${item.sourceUrl}: ${err}`);
+          processed.push({
+            type: item.type,
+            sourceUrl: item.sourceUrl,
+            width: item.width,
+            height: item.height,
+            thumbnailUrl: item.thumbnailUrl,
+          });
         }
       }
 
       // Format output
       const lines: string[] = [];
-      lines.push(`## Media Downloaded from Tweet ${tweet.id}`);
+      lines.push(`## Media from Tweet ${tweet.id}`);
       lines.push(`**Author:** @${tweet.author.screen_name}`);
       lines.push("");
 
-      if (results.length > 0) {
-        lines.push(`**${results.length} file(s) saved to** \`${output_dir}\`\n`);
-        for (const r of results) {
-          const sizeStr = r.size >= 1_000_000
-            ? `${(r.size / 1_000_000).toFixed(1)}MB`
-            : `${(r.size / 1_000).toFixed(0)}KB`;
-          lines.push(`- **${r.path}**`);
-          lines.push(`  ${r.type} · ${r.width}×${r.height} · ${sizeStr}`);
+      if (output_dir) {
+        const savedCount = processed.filter(p => p.path).length;
+        lines.push(`**${savedCount} file(s) saved to** \`${output_dir}\`\n`);
+      }
+
+      for (let idx = 0; idx < processed.length; idx++) {
+        const p = processed[idx];
+        const sizeStr = p.size != null
+          ? (p.size >= 1_000_000 ? ` · ${(p.size / 1_000_000).toFixed(1)}MB` : ` · ${(p.size / 1_000).toFixed(0)}KB`)
+          : "";
+        lines.push(`- **${p.type.toUpperCase()} #${idx + 1}** (${p.width}×${p.height}${sizeStr})`);
+        lines.push(`  - Direct URL: ${p.sourceUrl}`);
+        if (p.path) {
+          lines.push(`  - Local Path: \`${p.path}\``);
+        }
+        if (p.thumbnailUrl) {
+          lines.push(`  - Thumbnail: ${p.thumbnailUrl}`);
         }
       }
 
@@ -835,9 +982,22 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
         }
       }
 
-      return {
-        content: [{ type: "text" as const, text: lines.join("\n") }],
-      };
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; data: string; mimeType: string }
+      > = [
+        { type: "text" as const, text: lines.join("\n") },
+      ];
+
+      if (inline_images) {
+        for (const p of processed) {
+          if (p.imageContent) {
+            content.push(p.imageContent);
+          }
+        }
+      }
+
+      return { content };
     } catch (err) {
       return {
         content: [{ type: "text" as const, text: `Error downloading media: ${err}` }],
@@ -853,16 +1013,24 @@ server.tool(
   "analyze_media",
   `Extract text from an image using OCR (Tesseract.js).
 
-Accepts a local file path (from download_media) or an image URL.
-Returns extracted text content. Best for text-heavy images like
-paper screenshots, code snippets, diagrams with labels, and charts.
+Accepts:
+- An X/Twitter tweet URL or tweet ID (e.g. https://x.com/user/status/123 or 123)
+- A direct image URL (https://...)
+- A local file path (from download_media)
 
-For URLs, the image is fetched and processed in memory without saving to disk.`,
+When given a tweet URL or ID with multiple photos, use photo_index (0-based) or /photo/N in the URL to select which photo to analyze.
+Returns extracted text and OCR confidence. Best for text-heavy images like screenshots, code snippets, diagrams with labels, and charts.`,
   {
     image: z
       .string()
       .describe(
-        "Local file path to an image (from download_media), or an image URL (https://...)"
+        "X/Twitter tweet URL or ID, direct image URL (https://...), or local file path"
+      ),
+    photo_index: z
+      .number()
+      .optional()
+      .describe(
+        "If a tweet contains multiple photos, zero-based index of the photo to analyze (default: 0, or parsed from /photo/N in URL)"
       ),
     lang: z
       .string()
@@ -873,11 +1041,75 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
       ),
   },
   READ_ONLY,
-  async ({ image, lang }) => {
+  async ({ image, photo_index, lang }) => {
     try {
       let imageInput: string | Buffer;
+      let sourceInfo = "";
 
-      if (image.startsWith("http://") || image.startsWith("https://")) {
+      const parsedTweet = parseTweetUrl(image);
+      const isDigits = /^\d+$/.test(image.trim());
+      let isTweet = false;
+
+      if (isDigits) {
+        // If it's pure digits, verify if a local file exists with that name
+        try {
+          await access(image);
+          isTweet = false;
+        } catch {
+          isTweet = true;
+        }
+      } else if (parsedTweet && /(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixvx\.com)/i.test(image)) {
+        isTweet = true;
+      }
+
+      if (isTweet && parsedTweet) {
+        const data = await fetchTweet(parsedTweet.username, parsedTweet.tweetId);
+        if (data.code !== 200 || !data.tweet) {
+          return {
+            content: [{
+              type: "text" as const,
+              text: `Could not fetch tweet for media analysis: ${data.message} (code ${data.code})`,
+            }],
+            isError: true,
+          };
+        }
+
+        const photos = data.tweet.media?.photos;
+        if (!photos || photos.length === 0) {
+          return {
+            content: [{
+              type: "text" as const,
+              text: `Tweet ${data.tweet.id} does not contain any photos to analyze.`,
+            }],
+            isError: true,
+          };
+        }
+
+        const targetIdx = photo_index ?? parsedTweet.photoIndex ?? 0;
+        if (targetIdx < 0 || targetIdx >= photos.length) {
+          return {
+            content: [{
+              type: "text" as const,
+              text: `Photo index ${targetIdx} is out of range. Tweet ${data.tweet.id} has ${photos.length} photo(s).`,
+            }],
+            isError: true,
+          };
+        }
+
+        const selectedPhoto = photos[targetIdx];
+        const res = await fetch(selectedPhoto.url);
+        if (!res.ok) {
+          return {
+            content: [{
+              type: "text" as const,
+              text: `Failed to fetch tweet photo from ${selectedPhoto.url}: HTTP ${res.status}`,
+            }],
+            isError: true,
+          };
+        }
+        imageInput = Buffer.from(await res.arrayBuffer());
+        sourceInfo = `Tweet ${data.tweet.id} (photo ${targetIdx + 1}/${photos.length}: ${selectedPhoto.url})`;
+      } else if (image.startsWith("http://") || image.startsWith("https://")) {
         // Fetch image from URL
         const res = await fetch(image);
         if (!res.ok) {
@@ -892,10 +1124,12 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
           };
         }
         imageInput = Buffer.from(await res.arrayBuffer());
+        sourceInfo = image;
       } else {
         // Read local file
         try {
           imageInput = await readFile(image);
+          sourceInfo = image;
         } catch (err) {
           return {
             content: [
@@ -911,7 +1145,7 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
 
       const {
         data: { text, confidence },
-      } = await Tesseract.recognize(imageInput, lang);
+      } = await Tesseract.recognize(imageInput, lang, getTesseractWorkerOptions());
 
       const trimmedText = text.trim();
 
@@ -920,7 +1154,7 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
           content: [
             {
               type: "text" as const,
-              text: `## OCR Result\n\n**Source:** \`${image}\`\n**Language:** ${lang}\n**Confidence:** ${confidence?.toFixed(1) ?? "N/A"}%\n\nNo text detected in this image.`,
+              text: `No text detected in image (${sourceInfo}). Confidence: ${confidence}%`,
             },
           ],
         };
@@ -929,7 +1163,7 @@ For URLs, the image is fetched and processed in memory without saving to disk.`,
       const lines: string[] = [];
       lines.push(`## OCR Result`);
       lines.push("");
-      lines.push(`**Source:** \`${image}\``);
+      lines.push(`**Source:** \`${sourceInfo}\``);
       lines.push(`**Language:** ${lang}`);
       lines.push(`**Confidence:** ${confidence?.toFixed(1) ?? "N/A"}%`);
       lines.push(`**Characters:** ${trimmedText.length}`);

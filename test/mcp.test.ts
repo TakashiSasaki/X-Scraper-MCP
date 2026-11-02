@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -72,22 +72,77 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.equal(apiRequests().length, 5); // both child and parent refresh
     await call("download_media", { url: "10", output_dir: join(dir, "media") });
     assert.equal(apiRequests().length, 5); // tweet metadata shares the cache
+
+    // Media retrieval tests with tweet 12
+    feed.tweets["12"] = {
+      ...post("12", null),
+      text: "post with media",
+      media: {
+        photos: [
+          { url: "https://pbs.twimg.com/media/photo1.jpg", width: 1200, height: 800 },
+          { url: "https://pbs.twimg.com/media/photo2.jpg", width: 800, height: 600 },
+        ],
+        videos: [
+          { url: "https://video.twimg.com/video1.mp4", thumbnail_url: "https://pbs.twimg.com/media/thumb1.jpg", width: 1920, height: 1080, type: "video" },
+        ],
+      },
+    };
+    writeFileSync(feedPath, JSON.stringify(feed));
+
+    const resMedia = await client.callTool({ name: "read_tweet", arguments: { url: "12", include_media: true } });
+    assert.equal(resMedia.content.length, 3); // 1 text + 2 images
+    assert.equal(resMedia.content[0].type, "text");
+    assert.equal(resMedia.content[1].type, "image");
+    assert.equal((resMedia.content[1] as any).mimeType, "image/png");
+    assert.equal(resMedia.content[2].type, "image");
+    assert.equal(apiRequests().length, 6); // tweet 12 was fetched
+
+    // download_media without output_dir
+    const resDlNoDir = await client.callTool({ name: "download_media", arguments: { url: "12" } });
+    assert.equal(resDlNoDir.content.length, 3);
+    const dlNoDirText = (resDlNoDir.content[0] as any).text;
+    assert.match(dlNoDirText, /PHOTO #1/);
+    assert.match(dlNoDirText, /VIDEO #3/);
+    assert.match(dlNoDirText, /video1\.mp4/);
+    assert.match(dlNoDirText, /Thumbnail/i);
+    assert.equal(apiRequests().length, 6); // metadata cached
+
+    // download_media with output_dir
+    const outDir = join(dir, "saved_media");
+    const resDlDir = await client.callTool({ name: "download_media", arguments: { url: "12", output_dir: outDir } });
+    assert.match((resDlDir.content[0] as any).text, /saved to/);
+    assert(existsSync(join(outDir, "12_0.jpg")));
+    assert(existsSync(join(outDir, "12_1.jpg")));
+    assert(existsSync(join(outDir, "12_2.mp4")));
+
+    // analyze_media tests: validation, tweet parsing, and error paths
+    const resOcrNoPhotos = await client.callTool({ name: "analyze_media", arguments: { image: "https://x.com/alice/status/10" } });
+    assert.equal(resOcrNoPhotos.isError, true);
+    assert.match((resOcrNoPhotos.content[0] as any).text, /does not contain any photos/);
+
+    const resOcrOutOfRange = await client.callTool({ name: "analyze_media", arguments: { image: "12", photo_index: 99 } });
+    assert.equal(resOcrOutOfRange.isError, true);
+    assert.match((resOcrOutOfRange.content[0] as any).text, /out of range/);
+
+    const resOcrBadFile = await client.callTool({ name: "analyze_media", arguments: { image: join(dir, "missing.jpg") } });
+    assert.equal(resOcrBadFile.isError, true);
+    assert.match((resOcrBadFile.content[0] as any).text, /Could not read file/);
     await call("read_tweet", { url: "invalid" }, true);
     await call("read_tweet", { url: "404" }, true);
     await call("read_tweet", { url: "404" }, true);
-    assert.equal(apiRequests().length, 7); // error responses weren't saved
+    assert.equal(apiRequests().length, 8); // error responses weren't saved
 
     await client.close();
     client = await open();
     assert.match(await call("read_tweet", { url: "10" }), /saved response/);
     assert.match(await call("read_user", { user: "alice" }), /saved response/);
-    assert.equal(apiRequests().length, 7);
+    assert.equal(apiRequests().length, 8);
     feed.tweets["10"].text = "updated post";
     writeFileSync(feedPath, JSON.stringify(feed));
     assert.doesNotMatch(await call("read_tweet", { url: "10" }), /updated post/);
     assert.match(await call("read_tweet", { url: "10", refresh: true }), /updated post/);
     assert.match(await call("read_tweet", { url: "10" }), /updated post/);
-    assert.equal(apiRequests().length, 8);
+    assert.equal(apiRequests().length, 9);
   });
 }
 
