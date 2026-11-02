@@ -35428,6 +35428,40 @@ var FxTwitterClient = class {
     );
     return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
   }
+  async fetchUserTimeline(username, count = 20, refresh = false) {
+    const key = username.trim().toLowerCase();
+    const safeCount = Math.min(Math.max(1, count), 20);
+    const cacheKey2 = `${key}:${safeCount}`;
+    const result = await this.cache.getOrFetch(
+      "timeline",
+      cacheKey2,
+      () => this.request(`/2/profile/${encodeURIComponent(key)}/statuses?count=${safeCount}`),
+      (value) => isRecord(value) && value.code === 200 && Array.isArray(value.results),
+      refresh
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
+  async fetchConversation(tweetId, refresh = false) {
+    const id = tweetId.trim();
+    const result = await this.cache.getOrFetch(
+      "conversation",
+      id,
+      () => this.request(`/2/conversation/${encodeURIComponent(id)}`),
+      (value) => isRecord(value) && value.code === 200 && isRecord(value.status),
+      refresh
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
+  async fetchTrends(refresh = false) {
+    const result = await this.cache.getOrFetch(
+      "trends",
+      "current",
+      () => this.request("/2/trends"),
+      (value) => isRecord(value) && value.code === 200 && Array.isArray(value.trends),
+      refresh
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
 };
 
 // src/cache.ts
@@ -35905,7 +35939,7 @@ function formatTweet(tweet, index) {
     parts.push("");
     const stats2 = [
       `${formatNumber(tweet.likes)} likes`,
-      `${formatNumber(tweet.retweets)} retweets`,
+      `${formatNumber(tweet.retweets ?? tweet.reposts ?? 0)} retweets`,
       `${formatNumber(tweet.replies)} replies`,
       `${formatNumber(tweet.views)} views`
     ].join(" \xB7 ");
@@ -35965,7 +35999,7 @@ function formatTweet(tweet, index) {
   }
   const stats = [
     `${formatNumber(tweet.likes)} likes`,
-    `${formatNumber(tweet.retweets)} retweets`,
+    `${formatNumber(tweet.retweets ?? tweet.reposts ?? 0)} retweets`,
     `${formatNumber(tweet.replies)} replies`,
     `${formatNumber(tweet.views)} views`
   ].join(" \xB7 ");
@@ -36127,6 +36161,17 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
           return diff < 0n ? -1 : diff > 0n ? 1 : 0;
         });
         const rootTweet = allTweetsSorted[0];
+        try {
+          const conv = await api.fetchConversation(rootTweet.id, refresh);
+          if (conv.code === 200 && conv.thread?.length) {
+            for (const item of conv.thread) {
+              if (!fetchedTweets.has(item.id)) {
+                fetchedTweets.set(item.id, { ...item, cache: conv.cache });
+              }
+            }
+          }
+        } catch {
+        }
         let syndicationUsed = false;
         const candidateIds = await fetchThreadChildrenViaSyndication(
           authorScreenName,
@@ -36180,7 +36225,7 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           parts.push("");
         }
         const totalLikes = threadTweets.reduce((sum, t) => sum + t.likes, 0);
-        const totalRetweets = threadTweets.reduce((sum, t) => sum + t.retweets, 0);
+        const totalRetweets = threadTweets.reduce((sum, t) => sum + (t.retweets ?? t.reposts ?? 0), 0);
         parts.push(`**Thread stats:** ${threadTweets.length} tweets \xB7 ${formatNumber(totalLikes)} total likes \xB7 ${formatNumber(totalRetweets)} total retweets`);
         if (syndicationUsed) {
           parts.push("");
@@ -36227,6 +36272,168 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error fetching user: ${err}` }],
+          isError: true
+        };
+      }
+    }
+  );
+  server.tool(
+    "read_user_timeline",
+    "Fetch recent posts/statuses from an X/Twitter user timeline. Accepts @handle, plain username, or profile URL. Returns recent posts with timestamps, metrics, media URLs, and text.",
+    {
+      user: external_exports3.string().describe("X/Twitter username, @handle, or profile URL (e.g. @TakashiSasaki or https://x.com/username)"),
+      count: external_exports3.number().optional().default(20).describe("Number of recent posts to fetch (max 20, default: 20)"),
+      refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache.")
+    },
+    READ_ONLY,
+    async ({ user, count, refresh }) => {
+      const username = parseUserUrl(user);
+      if (!username) {
+        return {
+          content: [{ type: "text", text: `Could not parse username from: ${user}` }],
+          isError: true
+        };
+      }
+      const safeCount = Math.min(Math.max(1, count), 20);
+      try {
+        const data = await api.fetchUserTimeline(username, safeCount, refresh);
+        if (data.code !== 200 || !data.results) {
+          return {
+            content: [{ type: "text", text: `Could not fetch timeline for @${username}: ${data.message || "Unknown error"} (code ${data.code})` }],
+            isError: true
+          };
+        }
+        if (data.results.length === 0) {
+          return {
+            content: [{ type: "text", text: `No recent posts found for @${username}.` }]
+          };
+        }
+        const parts = [];
+        parts.push(`# Timeline for @${username} (${data.results.length} posts)`);
+        parts.push("");
+        for (let i = 0; i < data.results.length; i++) {
+          parts.push(formatTweet(data.results[i], i));
+          parts.push("");
+          parts.push("---");
+          parts.push("");
+        }
+        parts.push(formatCacheInfo(data.cache));
+        return {
+          content: [{ type: "text", text: parts.join("\n") }]
+        };
+      } catch (err) {
+        return {
+          content: [{ type: "text", text: `Error fetching timeline for @${username}: ${err}` }],
+          isError: true
+        };
+      }
+    }
+  );
+  server.tool(
+    "read_conversation",
+    "Fetch an unrolled conversation thread and its top replies from an X/Twitter post. Accepts any tweet URL or ID. Returns the author's unrolled thread plus public replies and community reactions.",
+    {
+      url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+      include_replies: external_exports3.boolean().optional().default(true).describe("Include top replies to the post from other users (default: true)"),
+      refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache.")
+    },
+    READ_ONLY,
+    async ({ url: url2, include_replies, refresh }) => {
+      const parsed = parseTweetUrl(url2);
+      if (!parsed) {
+        return {
+          content: [{ type: "text", text: `Could not parse tweet URL or ID: ${url2}` }],
+          isError: true
+        };
+      }
+      try {
+        const data = await api.fetchConversation(parsed.tweetId, refresh);
+        if (data.code !== 200 || !data.status) {
+          return {
+            content: [{ type: "text", text: `Could not fetch conversation for tweet ${parsed.tweetId}: ${data.message || "Unknown error"} (code ${data.code})` }],
+            isError: true
+          };
+        }
+        const parts = [];
+        const thread = data.thread && data.thread.length > 0 ? data.thread : [data.status];
+        const authorName = data.author?.screen_name || data.status.author.screen_name;
+        parts.push(`# Conversation Thread by @${authorName} (${thread.length} post(s))`);
+        parts.push(`*Original URL: ${data.status.url}*`);
+        parts.push("");
+        parts.push("---");
+        parts.push("");
+        for (let i = 0; i < thread.length; i++) {
+          parts.push(formatTweet(thread[i], thread.length > 1 ? i : void 0));
+          parts.push("");
+          parts.push("---");
+          parts.push("");
+        }
+        if (include_replies && data.replies && data.replies.length > 0) {
+          parts.push(`## Top Replies (${data.replies.length})`);
+          parts.push("");
+          for (let i = 0; i < data.replies.length; i++) {
+            const r = data.replies[i];
+            const stats = [
+              `${formatNumber(r.likes)} likes`,
+              `${formatNumber(r.retweets ?? r.reposts ?? 0)} retweets`
+            ].join(" \xB7 ");
+            parts.push(`### Reply #${i + 1} by @${r.author.screen_name} (${r.author.name})`);
+            parts.push(r.text);
+            parts.push(`*${stats} \xB7 ${r.created_at}*`);
+            parts.push(`*URL: ${r.url}*`);
+            parts.push("");
+          }
+        }
+        parts.push(formatCacheInfo(data.cache));
+        return {
+          content: [{ type: "text", text: parts.join("\n") }]
+        };
+      } catch (err) {
+        return {
+          content: [{ type: "text", text: `Error fetching conversation: ${err}` }],
+          isError: true
+        };
+      }
+    }
+  );
+  server.tool(
+    "read_trends",
+    "Fetch currently trending topics and hashtags on X/Twitter. Returns ranked trending topics with context descriptions.",
+    {
+      refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache.")
+    },
+    READ_ONLY,
+    async ({ refresh }) => {
+      try {
+        const data = await api.fetchTrends(refresh);
+        if (data.code !== 200 || !data.trends) {
+          return {
+            content: [{ type: "text", text: `Could not fetch trends: ${data.message || "Unknown error"} (code ${data.code})` }],
+            isError: true
+          };
+        }
+        if (data.trends.length === 0) {
+          return {
+            content: [{ type: "text", text: "No trending topics currently returned." }]
+          };
+        }
+        const lines = [];
+        lines.push(`# Trending Topics on X`);
+        lines.push(`*Total topics: ${data.trends.length}*`);
+        lines.push("");
+        for (let i = 0; i < data.trends.length; i++) {
+          const t = data.trends[i];
+          const rank = t.rank != null ? `#${t.rank}` : `#${i + 1}`;
+          const ctx = t.context ? ` \u2014 *${t.context}*` : "";
+          lines.push(`${rank} **${t.name}**${ctx}`);
+        }
+        lines.push(formatCacheInfo(data.cache));
+        return {
+          content: [{ type: "text", text: lines.join("\n") }]
+        };
+      } catch (err) {
+        return {
+          content: [{ type: "text", text: `Error fetching trends: ${err}` }],
           isError: true
         };
       }

@@ -336,7 +336,7 @@ function formatTweet(tweet: FxTweet, index?: number): string {
     // Engagement
     const stats = [
       `${formatNumber(tweet.likes)} likes`,
-      `${formatNumber(tweet.retweets)} retweets`,
+      `${formatNumber(tweet.retweets ?? (tweet as any).reposts ?? 0)} retweets`,
       `${formatNumber(tweet.replies)} replies`,
       `${formatNumber(tweet.views)} views`,
     ].join(" · ");
@@ -413,7 +413,7 @@ function formatTweet(tweet: FxTweet, index?: number): string {
   // Engagement
   const stats = [
     `${formatNumber(tweet.likes)} likes`,
-    `${formatNumber(tweet.retweets)} retweets`,
+    `${formatNumber(tweet.retweets ?? (tweet as any).reposts ?? 0)} retweets`,
     `${formatNumber(tweet.replies)} replies`,
     `${formatNumber(tweet.views)} views`,
   ].join(" · ");
@@ -606,13 +606,27 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
         }
       }
 
-      // Step 3: Try to discover thread children via syndication timeline
+      // Step 3: Try to discover thread children
       // Find the root tweet (earliest by ID)
       const allTweetsSorted = Array.from(fetchedTweets.values()).sort((a, b) => {
         const diff = BigInt(a.id) - BigInt(b.id);
         return diff < 0n ? -1 : diff > 0n ? 1 : 0;
       });
       const rootTweet = allTweetsSorted[0];
+
+      // Try v2 conversation endpoint first (reliably unrolls author's thread downwards)
+      try {
+        const conv = await api.fetchConversation(rootTweet.id, refresh);
+        if (conv.code === 200 && conv.thread?.length) {
+          for (const item of conv.thread) {
+            if (!fetchedTweets.has(item.id)) {
+              fetchedTweets.set(item.id, { ...item, cache: conv.cache });
+            }
+          }
+        }
+      } catch {
+        // Fall back to syndication below if conversation lookup fails
+      }
 
       let syndicationUsed = false;
       const candidateIds = await fetchThreadChildrenViaSyndication(
@@ -678,7 +692,7 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
 
       // Summary stats
       const totalLikes = threadTweets.reduce((sum, t) => sum + t.likes, 0);
-      const totalRetweets = threadTweets.reduce((sum, t) => sum + t.retweets, 0);
+      const totalRetweets = threadTweets.reduce((sum, t) => sum + (t.retweets ?? (t as any).reposts ?? 0), 0);
       parts.push(`**Thread stats:** ${threadTweets.length} tweets · ${formatNumber(totalLikes)} total likes · ${formatNumber(totalRetweets)} total retweets`);
 
       if (syndicationUsed) {
@@ -731,6 +745,181 @@ server.tool(
     } catch (err) {
       return {
         content: [{ type: "text" as const, text: `Error fetching user: ${err}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+// ── read_user_timeline ─────────────────────────────────────────────────────
+
+server.tool(
+  "read_user_timeline",
+  "Fetch recent posts/statuses from an X/Twitter user timeline. Accepts @handle, plain username, or profile URL. Returns recent posts with timestamps, metrics, media URLs, and text.",
+  {
+    user: z.string().describe("X/Twitter username, @handle, or profile URL (e.g. @TakashiSasaki or https://x.com/username)"),
+    count: z.number().optional().default(20).describe("Number of recent posts to fetch (max 20, default: 20)"),
+    refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache."),
+  },
+  READ_ONLY,
+  async ({ user, count, refresh }) => {
+    const username = parseUserUrl(user);
+    if (!username) {
+      return {
+        content: [{ type: "text" as const, text: `Could not parse username from: ${user}` }],
+        isError: true,
+      };
+    }
+    const safeCount = Math.min(Math.max(1, count), 20);
+    try {
+      const data = await api.fetchUserTimeline(username, safeCount, refresh);
+      if (data.code !== 200 || !data.results) {
+        return {
+          content: [{ type: "text" as const, text: `Could not fetch timeline for @${username}: ${data.message || "Unknown error"} (code ${data.code})` }],
+          isError: true,
+        };
+      }
+      if (data.results.length === 0) {
+        return {
+          content: [{ type: "text" as const, text: `No recent posts found for @${username}.` }],
+        };
+      }
+      const parts: string[] = [];
+      parts.push(`# Timeline for @${username} (${data.results.length} posts)`);
+      parts.push("");
+      for (let i = 0; i < data.results.length; i++) {
+        parts.push(formatTweet(data.results[i], i));
+        parts.push("");
+        parts.push("---");
+        parts.push("");
+      }
+      parts.push(formatCacheInfo(data.cache));
+      return {
+        content: [{ type: "text" as const, text: parts.join("\n") }],
+      };
+    } catch (err) {
+      return {
+        content: [{ type: "text" as const, text: `Error fetching timeline for @${username}: ${err}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+// ── read_conversation ──────────────────────────────────────────────────────
+
+server.tool(
+  "read_conversation",
+  "Fetch an unrolled conversation thread and its top replies from an X/Twitter post. Accepts any tweet URL or ID. Returns the author's unrolled thread plus public replies and community reactions.",
+  {
+    url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+    include_replies: z.boolean().optional().default(true).describe("Include top replies to the post from other users (default: true)"),
+    refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache."),
+  },
+  READ_ONLY,
+  async ({ url, include_replies, refresh }) => {
+    const parsed = parseTweetUrl(url);
+    if (!parsed) {
+      return {
+        content: [{ type: "text" as const, text: `Could not parse tweet URL or ID: ${url}` }],
+        isError: true,
+      };
+    }
+    try {
+      const data = await api.fetchConversation(parsed.tweetId, refresh);
+      if (data.code !== 200 || !data.status) {
+        return {
+          content: [{ type: "text" as const, text: `Could not fetch conversation for tweet ${parsed.tweetId}: ${data.message || "Unknown error"} (code ${data.code})` }],
+          isError: true,
+        };
+      }
+      const parts: string[] = [];
+      const thread = data.thread && data.thread.length > 0 ? data.thread : [data.status];
+      const authorName = data.author?.screen_name || data.status.author.screen_name;
+
+      parts.push(`# Conversation Thread by @${authorName} (${thread.length} post(s))`);
+      parts.push(`*Original URL: ${data.status.url}*`);
+      parts.push("");
+      parts.push("---");
+      parts.push("");
+
+      for (let i = 0; i < thread.length; i++) {
+        parts.push(formatTweet(thread[i], thread.length > 1 ? i : undefined));
+        parts.push("");
+        parts.push("---");
+        parts.push("");
+      }
+
+      if (include_replies && data.replies && data.replies.length > 0) {
+        parts.push(`## Top Replies (${data.replies.length})`);
+        parts.push("");
+        for (let i = 0; i < data.replies.length; i++) {
+          const r = data.replies[i];
+          const stats = [
+            `${formatNumber(r.likes)} likes`,
+            `${formatNumber(r.retweets ?? (r as any).reposts ?? 0)} retweets`,
+          ].join(" · ");
+          parts.push(`### Reply #${i + 1} by @${r.author.screen_name} (${r.author.name})`);
+          parts.push(r.text);
+          parts.push(`*${stats} · ${r.created_at}*`);
+          parts.push(`*URL: ${r.url}*`);
+          parts.push("");
+        }
+      }
+
+      parts.push(formatCacheInfo(data.cache));
+      return {
+        content: [{ type: "text" as const, text: parts.join("\n") }],
+      };
+    } catch (err) {
+      return {
+        content: [{ type: "text" as const, text: `Error fetching conversation: ${err}` }],
+        isError: true,
+      };
+    }
+  }
+);
+
+// ── read_trends ────────────────────────────────────────────────────────────
+
+server.tool(
+  "read_trends",
+  "Fetch currently trending topics and hashtags on X/Twitter. Returns ranked trending topics with context descriptions.",
+  {
+    refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache."),
+  },
+  READ_ONLY,
+  async ({ refresh }) => {
+    try {
+      const data = await api.fetchTrends(refresh);
+      if (data.code !== 200 || !data.trends) {
+        return {
+          content: [{ type: "text" as const, text: `Could not fetch trends: ${data.message || "Unknown error"} (code ${data.code})` }],
+          isError: true,
+        };
+      }
+      if (data.trends.length === 0) {
+        return {
+          content: [{ type: "text" as const, text: "No trending topics currently returned." }],
+        };
+      }
+      const lines: string[] = [];
+      lines.push(`# Trending Topics on X`);
+      lines.push(`*Total topics: ${data.trends.length}*`);
+      lines.push("");
+      for (let i = 0; i < data.trends.length; i++) {
+        const t = data.trends[i];
+        const rank = t.rank != null ? `#${t.rank}` : `#${i + 1}`;
+        const ctx = t.context ? ` — *${t.context}*` : "";
+        lines.push(`${rank} **${t.name}**${ctx}`);
+      }
+      lines.push(formatCacheInfo(data.cache));
+      return {
+        content: [{ type: "text" as const, text: lines.join("\n") }],
+      };
+    } catch (err) {
+      return {
+        content: [{ type: "text" as const, text: `Error fetching trends: ${err}` }],
         isError: true,
       };
     }

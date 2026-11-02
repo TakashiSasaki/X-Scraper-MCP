@@ -18,6 +18,44 @@ globalThis.fetch = async (input) => {
     });
   }
   if (url.hostname !== "api.fxtwitter.com") throw new Error(`Unexpected fixture host: ${url.hostname}`);
+
+  if (url.pathname.startsWith("/2/profile/") && url.pathname.endsWith("/statuses")) {
+    const statuses = Object.values(feed.tweets);
+    return Response.json({ code: 200, message: "OK", results: statuses });
+  }
+  if (url.pathname.startsWith("/2/conversation/")) {
+    const convId = url.pathname.match(/\/2\/conversation\/(\d+)$/)?.[1];
+    const status = convId ? feed.tweets[convId] : null;
+    return Response.json(status ? {
+      code: 200,
+      message: "OK",
+      status,
+      thread: [status],
+      replies: [
+        {
+          id: "99",
+          text: "great reply",
+          author: feed.user,
+          likes: 5,
+          retweets: 1,
+          created_at: "2026-11-02",
+          url: "https://x.com/alice/status/99"
+        }
+      ],
+      author: status.author
+    } : { code: 404, message: "not found", status: null });
+  }
+  if (url.pathname === "/2/trends") {
+    return Response.json({
+      code: 200,
+      message: "OK",
+      trends: [
+        { name: "Artificial Intelligence", rank: 1, context: "Technology · Trending" },
+        { name: "TypeScript", rank: 2, context: "Programming · Trending" }
+      ]
+    });
+  }
+
   const id = url.pathname.match(/\/status\/(\d+)$/)?.[1];
   const value = id ? feed.tweets[id] : feed.user;
   return Response.json(value ? { code: 200, message: "OK", [id ? "tweet" : "user"]: value } : { code: 404, message: "not found", tweet: null });

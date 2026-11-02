@@ -13,6 +13,7 @@ export interface FxTweetAuthor {
   joined: string;
   likes: number;
   tweets: number;
+  statuses?: number;
   protected: boolean;
   website?: { url: string; display_url: string };
 }
@@ -108,6 +109,7 @@ export interface FxTweet {
   author: FxTweetAuthor;
   replies: number;
   retweets: number;
+  reposts?: number;
   likes: number;
   bookmarks?: number;
   views: number | null;
@@ -135,4 +137,44 @@ export interface FxUserResponse {
   code: number;
   message: string;
   user: FxTweetAuthor | null;
+}
+
+export interface FxUserTimelineResponse {
+  code: number;
+  message?: string;
+  results: FxTweet[];
+  cursor?: {
+    bottom?: string;
+    top?: string;
+  };
+}
+
+export interface FxConversationResponse {
+  code: number;
+  message?: string;
+  status: FxTweet | null;
+  thread?: FxTweet[];
+  replies?: FxTweet[];
+  author?: FxTweetAuthor;
+  cursor?: {
+    bottom?: string;
+    top?: string;
+  };
+}
+
+export interface FxTrendItem {
+  name: string;
+  rank?: number | null;
+  context?: string;
+}
+
+export interface FxTrendsResponse {
+  code: number;
+  message?: string;
+  timeline_type?: string;
+  trends: FxTrendItem[];
+  cursor?: {
+    bottom?: string;
+    top?: string;
+  };
 }

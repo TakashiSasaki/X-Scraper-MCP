@@ -1,10 +1,19 @@
 import { SqliteCache, type CacheInfo } from "./cache.js";
-import type { FxTweetResponse, FxUserResponse } from "./types.js";
+import type {
+  FxTweetResponse,
+  FxUserResponse,
+  FxUserTimelineResponse,
+  FxConversationResponse,
+  FxTrendsResponse,
+} from "./types.js";
 
 const API_BASE = "https://api.fxtwitter.com";
 
 export type CachedTweetResponse = FxTweetResponse & { cache: CacheInfo };
 export type CachedUserResponse = FxUserResponse & { cache: CacheInfo };
+export type CachedTimelineResponse = FxUserTimelineResponse & { cache: CacheInfo };
+export type CachedConversationResponse = FxConversationResponse & { cache: CacheInfo };
+export type CachedTrendsResponse = FxTrendsResponse & { cache: CacheInfo };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
@@ -40,6 +49,40 @@ export class FxTwitterClient {
       (value): value is FxUserResponse => isRecord(value) && value.code === 200 && isRecord(value.user)
         && typeof value.user.screen_name === "string" && value.user.screen_name.toLowerCase() === key
         && typeof value.user.name === "string",
+      refresh,
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
+
+  async fetchUserTimeline(username: string, count = 20, refresh = false): Promise<CachedTimelineResponse> {
+    const key = username.trim().toLowerCase();
+    const safeCount = Math.min(Math.max(1, count), 20);
+    const cacheKey = `${key}:${safeCount}`;
+    const result = await this.cache.getOrFetch(
+      "timeline", cacheKey,
+      () => this.request<FxUserTimelineResponse>(`/2/profile/${encodeURIComponent(key)}/statuses?count=${safeCount}`),
+      (value): value is FxUserTimelineResponse => isRecord(value) && value.code === 200 && Array.isArray(value.results),
+      refresh,
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
+
+  async fetchConversation(tweetId: string, refresh = false): Promise<CachedConversationResponse> {
+    const id = tweetId.trim();
+    const result = await this.cache.getOrFetch(
+      "conversation", id,
+      () => this.request<FxConversationResponse>(`/2/conversation/${encodeURIComponent(id)}`),
+      (value): value is FxConversationResponse => isRecord(value) && value.code === 200 && isRecord(value.status),
+      refresh,
+    );
+    return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };
+  }
+
+  async fetchTrends(refresh = false): Promise<CachedTrendsResponse> {
+    const result = await this.cache.getOrFetch(
+      "trends", "current",
+      () => this.request<FxTrendsResponse>("/2/trends"),
+      (value): value is FxTrendsResponse => isRecord(value) && value.code === 200 && Array.isArray(value.trends),
       refresh,
     );
     return { ...result.value, cache: { cached: result.cached, fetchedAt: result.fetchedAt } };

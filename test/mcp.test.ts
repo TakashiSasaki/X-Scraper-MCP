@@ -44,7 +44,7 @@ for (const artifact of ["index.js", "index.cjs"]) {
 
     assert.match(client.getServerVersion()!.version, /^1\.0\.0\+local\.[a-f0-9]{12}(\.dirty)?$/);
     const tools = (await client.listTools()).tools;
-    assert.deepEqual(tools.map(tool => tool.name), ["read_tweet", "read_thread", "read_user", "download_media", "analyze_media"]);
+    assert.deepEqual(tools.map(tool => tool.name), ["read_tweet", "read_thread", "read_user", "read_user_timeline", "read_conversation", "read_trends", "download_media", "analyze_media"]);
     for (const tool of tools.filter(tool => tool.name !== "analyze_media")) assert(tool.inputSchema.properties?.refresh);
     for (const tool of tools) {
       assert.deepEqual(tool.annotations, {
@@ -62,16 +62,16 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.equal(apiRequests().length, 2);
 
     assert.match(await call("read_thread", { urls: "https://x.com/alice/status/11" }), /2 tweets/);
-    assert.equal(apiRequests().length, 3); // only the missing child was fetched
+    assert.equal(apiRequests().length, 4); // child and conversation fetched
     const before = requests().length;
     const storedThread = await call("read_thread", { urls: "https://x.com/alice/status/10" });
     assert.equal((storedThread.match(/saved response/g) || []).length, 2);
-    assert.equal(apiRequests().length, 3);
+    assert.equal(apiRequests().length, 4);
     assert.equal(requests().length, before + 1); // child discovery remains live
     await call("read_thread", { urls: "11", refresh: true });
-    assert.equal(apiRequests().length, 5); // both child and parent refresh
+    assert.equal(apiRequests().length, 7); // child, parent, and conversation refresh
     await call("download_media", { url: "10", output_dir: join(dir, "media") });
-    assert.equal(apiRequests().length, 5); // tweet metadata shares the cache
+    assert.equal(apiRequests().length, 7); // tweet metadata shares the cache
 
     // Media retrieval tests with tweet 12
     feed.tweets["12"] = {
@@ -95,7 +95,7 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.equal(resMedia.content[1].type, "image");
     assert.equal((resMedia.content[1] as any).mimeType, "image/png");
     assert.equal(resMedia.content[2].type, "image");
-    assert.equal(apiRequests().length, 6); // tweet 12 was fetched
+    assert.equal(apiRequests().length, 8); // tweet 12 was fetched
 
     // download_media without output_dir
     const resDlNoDir = await client.callTool({ name: "download_media", arguments: { url: "12" } });
@@ -105,7 +105,7 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.match(dlNoDirText, /VIDEO #3/);
     assert.match(dlNoDirText, /video1\.mp4/);
     assert.match(dlNoDirText, /Thumbnail/i);
-    assert.equal(apiRequests().length, 6); // metadata cached
+    assert.equal(apiRequests().length, 8); // metadata cached
 
     // download_media with output_dir
     const outDir = join(dir, "saved_media");
@@ -127,22 +127,36 @@ for (const artifact of ["index.js", "index.cjs"]) {
     const resOcrBadFile = await client.callTool({ name: "analyze_media", arguments: { image: join(dir, "missing.jpg") } });
     assert.equal(resOcrBadFile.isError, true);
     assert.match((resOcrBadFile.content[0] as any).text, /Could not read file/);
+    // New tools: read_user_timeline, read_conversation, read_trends
+    const resTimeline = await client.callTool({ name: "read_user_timeline", arguments: { user: "alice", count: 5 } });
+    assert.match((resTimeline.content[0] as any).text, /Timeline for @alice/);
+    assert.match((resTimeline.content[0] as any).text, /post 10/);
+
+    const resConv = await client.callTool({ name: "read_conversation", arguments: { url: "10" } });
+    assert.match((resConv.content[0] as any).text, /Conversation Thread by @alice/);
+    assert.match((resConv.content[0] as any).text, /Top Replies/);
+    assert.match((resConv.content[0] as any).text, /great reply/);
+
+    const resTrends = await client.callTool({ name: "read_trends", arguments: {} });
+    assert.match((resTrends.content[0] as any).text, /Trending Topics on X/);
+    assert.match((resTrends.content[0] as any).text, /Artificial Intelligence/);
+
     await call("read_tweet", { url: "invalid" }, true);
     await call("read_tweet", { url: "404" }, true);
     await call("read_tweet", { url: "404" }, true);
-    assert.equal(apiRequests().length, 8); // error responses weren't saved
+    assert.equal(apiRequests().length, 12); // error responses weren't saved
 
     await client.close();
     client = await open();
     assert.match(await call("read_tweet", { url: "10" }), /saved response/);
     assert.match(await call("read_user", { user: "alice" }), /saved response/);
-    assert.equal(apiRequests().length, 8);
+    assert.equal(apiRequests().length, 12);
     feed.tweets["10"].text = "updated post";
     writeFileSync(feedPath, JSON.stringify(feed));
     assert.doesNotMatch(await call("read_tweet", { url: "10" }), /updated post/);
     assert.match(await call("read_tweet", { url: "10", refresh: true }), /updated post/);
     assert.match(await call("read_tweet", { url: "10" }), /updated post/);
-    assert.equal(apiRequests().length, 9);
+    assert.equal(apiRequests().length, 13);
   });
 }
 
