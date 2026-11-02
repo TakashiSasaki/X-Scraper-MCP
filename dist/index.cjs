@@ -35954,7 +35954,7 @@ function formatUser(user) {
 }
 function createServer() {
   const server = new McpServer({
-    name: "fxtwitter",
+    name: "x-scraper",
     version: VERSION
   });
   registerTools(server);
@@ -35968,7 +35968,7 @@ function registerTools(server) {
   };
   server.tool(
     "read_tweet",
-    "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com, fxtwitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
+    "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
     {
       url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
       refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry.")
@@ -36437,7 +36437,7 @@ async function main() {
       try {
         if (req.url === "/healthz") {
           res.writeHead(200, { "Content-Type": "application/json" });
-          res.end(JSON.stringify({ status: "ok", server: "fxtwitter", version: VERSION, mcp_path: "/mcp" }));
+          res.end(JSON.stringify({ status: "ok", server: "x-scraper", version: VERSION, mcp_path: "/mcp" }));
           return;
         }
         if (req.method === "HEAD" && (req.url === "/mcp" || req.url?.startsWith("/mcp?"))) {
@@ -36527,14 +36527,14 @@ async function main() {
       }
     });
     httpServer.listen(port, host, () => {
-      console.error(`FxTwitter MCP server ${VERSION} listening on http://${host}:${port}/mcp; SQLite cache ${cache.enabled ? cache.path : "unavailable"}`);
+      console.error(`X-Scraper MCP server ${VERSION} listening on http://${host}:${port}/mcp; SQLite cache ${cache.enabled ? cache.path : "unavailable"}`);
     });
     return;
   }
   const server = createServer();
   const stdioTransport = new StdioServerTransport();
   await server.connect(stdioTransport);
-  console.error(`FxTwitter MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
+  console.error(`X-Scraper MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
 main().catch((err) => {
   console.error("Fatal error:", err);
