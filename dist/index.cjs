@@ -35388,7 +35388,7 @@ var StreamableHTTPServerTransport = class {
 // src/index.ts
 var import_node_http = require("node:http");
 var import_promises = require("node:fs/promises");
-var import_node_path3 = require("node:path");
+var import_node_path4 = require("node:path");
 var import_node_module = require("node:module");
 var import_tesseract = __toESM(require_src(), 1);
 
@@ -35731,6 +35731,74 @@ function serverVersion() {
   }
 }
 
+// src/cacheStats.ts
+var import_node_fs3 = require("node:fs");
+var import_node_path3 = require("node:path");
+var import_node_sqlite2 = require("node:sqlite");
+function iso(value) {
+  if (value === null) return null;
+  const date5 = new Date(value);
+  return Number.isFinite(date5.getTime()) ? date5.toISOString() : null;
+}
+function fileSize(path, role) {
+  try {
+    const stat = (0, import_node_fs3.statSync)(path);
+    return { role, name: (0, import_node_path3.basename)(path), exists: true, bytes: stat.size };
+  } catch (error48) {
+    if (error48.code !== "ENOENT") throw error48;
+    return { role, name: (0, import_node_path3.basename)(path), exists: false, bytes: 0 };
+  }
+}
+function readCacheStatistics(path) {
+  const database = new import_node_sqlite2.DatabaseSync(path, { readOnly: true });
+  try {
+    database.exec("BEGIN");
+    const groups = database.prepare(`
+      WITH entries AS (
+        SELECT kind, LENGTH(CAST(body AS BLOB)) AS json_bytes,
+          json_valid(body) AS valid_json,
+          CASE WHEN json_valid(body) THEN body ELSE '{}' END AS safe_body,
+          CASE WHEN typeof(fetched_at) = 'integer'
+            AND fetched_at BETWEEN -8640000000000000 AND 8640000000000000
+            THEN fetched_at ELSE NULL END AS valid_timestamp
+        FROM response_cache
+      )
+      SELECT kind, COUNT(*) AS entries, SUM(json_bytes) AS json_bytes,
+        SUM(CASE WHEN valid_json THEN 0 ELSE 1 END) AS malformed_json_entries,
+        MIN(valid_timestamp) AS oldest_fetched_at, MAX(valid_timestamp) AS newest_fetched_at,
+        SUM(CASE WHEN kind = 'timeline' AND json_type(safe_body, '$.results') = 'array'
+          THEN json_array_length(safe_body, '$.results') ELSE 0 END) AS timeline_posts,
+        SUM(CASE WHEN kind = 'conversation' AND json_type(safe_body, '$.status') = 'object'
+          THEN 1 ELSE 0 END) AS conversation_roots,
+        SUM(CASE WHEN kind = 'conversation' AND json_type(safe_body, '$.thread') = 'array'
+          THEN json_array_length(safe_body, '$.thread') ELSE 0 END) AS conversation_thread_posts,
+        SUM(CASE WHEN kind = 'conversation' AND json_type(safe_body, '$.replies') = 'array'
+          THEN json_array_length(safe_body, '$.replies') ELSE 0 END) AS conversation_replies,
+        SUM(CASE WHEN kind = 'trends' AND json_type(safe_body, '$.trends') = 'array'
+          THEN json_array_length(safe_body, '$.trends') ELSE 0 END) AS trends_items
+      FROM entries GROUP BY kind ORDER BY kind
+    `).all();
+    const times = groups.flatMap((group) => [group.oldest_fetched_at, group.newest_fetched_at]).filter((value) => value !== null);
+    const files = [fileSize(path, "database"), fileSize(path + "-wal", "wal"), fileSize(path + "-shm", "shm")];
+    const stats = {
+      observed_at: (/* @__PURE__ */ new Date()).toISOString(),
+      summary: {
+        entries: groups.reduce((sum, group) => sum + group.entries, 0),
+        json_bytes: groups.reduce((sum, group) => sum + group.json_bytes, 0),
+        oldest_fetched_at_utc: iso(times.length ? Math.min(...times) : null),
+        newest_fetched_at_utc: iso(times.length ? Math.max(...times) : null)
+      },
+      groups,
+      files,
+      total_file_bytes: files.reduce((sum, file2) => sum + file2.bytes, 0)
+    };
+    database.exec("ROLLBACK");
+    return stats;
+  } finally {
+    database.close();
+  }
+}
+
 // src/index.ts
 var VERSION = serverVersion();
 if (process.argv.includes("--version") || process.argv.includes("-v")) {
@@ -35739,10 +35807,10 @@ if (process.argv.includes("--version") || process.argv.includes("-v")) {
 }
 function getTesseractWorkerOptions() {
   try {
-    const entryFile = process.argv[1] || (0, import_node_path3.join)(process.cwd(), "package.json");
+    const entryFile = process.argv[1] || (0, import_node_path4.join)(process.cwd(), "package.json");
     const req = (0, import_node_module.createRequire)(entryFile);
     const tessPkg = req.resolve("tesseract.js");
-    const workerPath = (0, import_node_path3.join)((0, import_node_path3.dirname)(tessPkg), "worker-script", "node", "index.js");
+    const workerPath = (0, import_node_path4.join)((0, import_node_path4.dirname)(tessPkg), "worker-script", "node", "index.js");
     return { workerPath };
   } catch {
     return {};
@@ -35779,7 +35847,7 @@ async function fetchImageContent(url2, maxBytes = 8 * 1024 * 1024) {
     let mimeType = res.headers.get("content-type") || "";
     mimeType = mimeType.split(";")[0].trim().toLowerCase();
     if (!mimeType.startsWith("image/")) {
-      const ext = (0, import_node_path3.extname)(new URL(url2).pathname).split("?")[0].toLowerCase();
+      const ext = (0, import_node_path4.extname)(new URL(url2).pathname).split("?")[0].toLowerCase();
       if (ext === ".jpg" || ext === ".jpeg") mimeType = "image/jpeg";
       else if (ext === ".png") mimeType = "image/png";
       else if (ext === ".webp") mimeType = "image/webp";
@@ -36708,7 +36776,7 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
             }
             let filepath;
             if (output_dir && buffer) {
-              let ext = (0, import_node_path3.extname)(new URL(item.sourceUrl).pathname).split("?")[0];
+              let ext = (0, import_node_path4.extname)(new URL(item.sourceUrl).pathname).split("?")[0];
               if (!ext) {
                 const ct = mimeType.toLowerCase();
                 if (ct.includes("jpeg") || ct.includes("jpg")) ext = ".jpg";
@@ -36719,14 +36787,14 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
                 else ext = item.type === "photo" ? ".jpg" : ".mp4";
               }
               const filename = `${tweet.id}_${idx}${ext}`;
-              filepath = (0, import_node_path3.join)(output_dir, filename);
+              filepath = (0, import_node_path4.join)(output_dir, filename);
               await (0, import_promises.writeFile)(filepath, buffer);
             }
             let imgBlock;
             if (inline_images && item.type === "photo" && buffer) {
               let finalMime = mimeType.split(";")[0].trim().toLowerCase();
               if (!finalMime.startsWith("image/")) {
-                const ext = (0, import_node_path3.extname)(new URL(item.sourceUrl).pathname).split("?")[0].toLowerCase();
+                const ext = (0, import_node_path4.extname)(new URL(item.sourceUrl).pathname).split("?")[0].toLowerCase();
                 if (ext === ".jpg" || ext === ".jpeg") finalMime = "image/jpeg";
                 else if (ext === ".png") finalMime = "image/png";
                 else if (ext === ".webp") finalMime = "image/webp";
@@ -36985,6 +37053,27 @@ async function main() {
   if (transport === "streamable-http" || transport === "http") {
     const httpServer = (0, import_node_http.createServer)(async (req, res) => {
       try {
+        if (req.url?.split("?")[0] === "/api/cache-stats") {
+          const headers = {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff"
+          };
+          if (req.method !== "GET" && req.method !== "HEAD") {
+            res.writeHead(405, { ...headers, Allow: "GET, HEAD" });
+            res.end(JSON.stringify({ error: "Method not allowed" }));
+            return;
+          }
+          try {
+            const stats = readCacheStatistics(cache.path);
+            res.writeHead(200, headers);
+            res.end(req.method === "HEAD" ? void 0 : JSON.stringify(stats));
+          } catch {
+            res.writeHead(503, headers);
+            res.end(req.method === "HEAD" ? void 0 : JSON.stringify({ error: "Cache statistics are temporarily unavailable" }));
+          }
+          return;
+        }
         if (req.url === "/healthz") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ status: "ok", server: "x-scraper", version: VERSION, mcp_path: "/mcp" }));

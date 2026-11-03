@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<!-- Copyright (c) 2026 佐々木隆志 (Takashi Sasaki) <takashi316@gmail.com> (https://x.com/TakashiSasaki) -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+  <title>X-Scraper MCP Service</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card-bg: #ffffff;
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --primary: #0284c7;
+      --border: #e2e8f0;
+      --badge-bg: #dcfce7;
+      --badge-text: #166534;
+      --code-bg: #f1f5f9;
+      --box-bg: #f8fafc;
+      --tag-green-bg: #dcfce7;
+      --tag-green-text: #166534;
+      --tag-gray-bg: #f1f5f9;
+      --tag-gray-text: #475569;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0f172a;
+        --card-bg: #1e293b;
+        --text: #f8fafc;
+        --text-muted: #94a3b8;
+        --primary: #38bdf8;
+        --border: #334155;
+        --badge-bg: #064e3b;
+        --badge-text: #6ee7b7;
+        --code-bg: #0f172a;
+        --box-bg: #0f172a;
+        --tag-green-bg: #064e3b;
+        --tag-green-text: #6ee7b7;
+        --tag-gray-bg: #334155;
+        --tag-gray-text: #cbd5e1;
+      }
+    }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      margin: 0;
+      padding: 40px 20px;
+    }
+    .container {
+      max-width: 660px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card-bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 32px;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 24px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 16px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 22px;
+      color: var(--primary);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 9999px;
+      background: var(--badge-bg);
+      color: var(--badge-text);
+    }
+    .badge-dot {
+      width: 6px;
+      height: 6px;
+      background: currentColor;
+      border-radius: 50%;
+    }
+    h2 {
+      font-size: 16px;
+      margin-top: 24px;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+    p {
+      margin: 0 0 16px;
+      color: var(--text);
+    }
+    ul {
+      margin: 0 0 16px;
+      padding-left: 20px;
+    }
+    li {
+      margin-bottom: 6px;
+      color: var(--text);
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+      font-size: 13px;
+      background: var(--code-bg);
+      padding: 2px 6px;
+      border-radius: 4px;
+      border: 1px solid var(--border);
+    }
+    .conn-box {
+      background: var(--box-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px 20px;
+      margin: 20px 0;
+    }
+    .conn-row {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      margin-bottom: 10px;
+    }
+    @media (min-width: 500px) {
+      .conn-row {
+        flex-direction: row;
+        gap: 12px;
+      }
+    }
+    .conn-row:last-child {
+      margin-bottom: 0;
+    }
+    .conn-label {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--text-muted);
+      min-width: 140px;
+    }
+    .conn-val {
+      font-size: 13px;
+      font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, monospace;
+      word-break: break-all;
+    }
+    .status-tag {
+      display: inline-block;
+      padding: 2px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      border-radius: 6px;
+    }
+    .status-trusted {
+      background: var(--tag-green-bg);
+      color: var(--tag-green-text);
+    }
+    .status-restricted {
+      background: var(--tag-gray-bg);
+      color: var(--tag-gray-text);
+    }
+    .loading-pulse {
+      display: inline-block;
+      color: var(--text-muted);
+      font-style: italic;
+    }
+    a {
+      color: var(--primary);
+      text-decoration: none;
+    }
+    a:hover {
+      text-decoration: underline;
+    }
+    .cache-section { margin: 28px 0; padding-top: 4px; border-top: 1px solid var(--border); }
+    .cache-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 20px 0 10px; }
+    .cache-heading h2 { margin: 0; font-size: 18px; }
+    .cache-refresh { border: 1px solid var(--border); background: var(--card-bg); color: var(--primary); padding: 8px 12px; border-radius: 8px; font: inherit; font-size: 13px; cursor: pointer; }
+    .cache-refresh:hover { background: var(--box-bg); }
+    .cache-refresh:disabled { opacity: .6; cursor: wait; }
+    .cache-refresh:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+    .cache-note { font-size: 12px; color: var(--text-muted); margin: 8px 0; }
+    .cache-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin: 16px 0; }
+    .cache-metric { padding: 14px; border: 1px solid var(--border); border-radius: 8px; background: var(--box-bg); }
+    .cache-metric span { display: block; color: var(--text-muted); font-size: 12px; }
+    .cache-metric strong { display: block; font-size: 23px; margin-top: 3px; font-variant-numeric: tabular-nums; }
+    .cache-table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 12px 0 16px; }
+    .cache-table caption { text-align: left; font-weight: 600; padding: 8px 0; }
+    .cache-table th, .cache-table td { padding: 9px 6px; border-bottom: 1px solid var(--border); text-align: left; }
+    .cache-table th { color: var(--text-muted); font-size: 12px; font-weight: 500; }
+    .cache-table .number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .cache-table small { display: block; color: var(--text-muted); font-size: 11px; overflow-wrap: anywhere; }
+    .cache-error { font-size: 13px; color: #b91c1c; background: #fef2f2; padding: 10px 12px; border-radius: 8px; }
+    .cache-section[data-state="stale"] .cache-metrics { opacity: .65; }
+    @media (prefers-color-scheme: dark) { .cache-error { color: #fda4af; background: #450a0a; } }
+    @media (max-width: 540px) {
+      body { padding: 20px 12px; }
+      .card { padding: 20px; }
+      .header { flex-wrap: wrap; gap: 12px; }
+      .cache-metrics { grid-template-columns: 1fr; }
+      .cache-metric { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+      .cache-metric strong { margin: 0; font-size: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <div class="header">
+        <h1>X-Scraper MCP Service</h1>
+        <span class="badge"><span class="badge-dot"></span>Operational</span>
+      </div>
+      <p>This server provides a <strong>Model Context Protocol (MCP)</strong> endpoint for AI agents, enabling post fetching, thread unrolling, media downloads, and OCR analysis for X / Twitter.</p>
+
+      <section class="cache-section" id="cache-section" lang="ja" aria-labelledby="cache-title" data-state="loading">
+        <div class="cache-heading">
+          <h2 id="cache-title">キャッシュ統計</h2>
+          <button class="cache-refresh" id="cache-refresh" type="button" aria-controls="cache-stats-data">今すぐ更新</button>
+        </div>
+        <p class="cache-note" id="cache-status" role="status">キャッシュを集計しています…</p>
+        <p class="cache-error" id="cache-error" role="alert" hidden></p>
+        <div id="cache-stats-data">
+          <div class="cache-metrics">
+            <div class="cache-metric"><span>保存レコード数</span><strong id="cache-total-records">—</strong></div>
+            <div class="cache-metric"><span>ファイル容量（合計）</span><strong id="cache-total-files">—</strong></div>
+            <div class="cache-metric"><span>JSONデータ量</span><strong id="cache-total-json">—</strong></div>
+          </div>
+          <table class="cache-table">
+            <caption>保存されている情報</caption>
+            <thead><tr><th scope="col">種類</th><th scope="col" class="number">件数</th><th scope="col" class="number">JSON容量</th></tr></thead>
+            <tbody id="cache-kinds"><tr><td colspan="3">読み込み中…</td></tr></tbody>
+          </table>
+          <table class="cache-table">
+            <caption>キャッシュファイルの容量</caption>
+            <thead><tr><th scope="col">ファイル</th><th scope="col" class="number">容量</th></tr></thead>
+            <tbody id="cache-files"><tr><td colspan="2">読み込み中…</td></tr></tbody>
+          </table>
+          <p class="cache-note">一覧・会話内の投稿は重複することがあるため、レコード数はユニーク投稿数ではありません。ファイル容量には DB・WAL・SHM を含みます。</p>
+          <p class="cache-note">有効期限なし。本文・プロフィールなどを保存し、画像・動画の本体や OCR 結果はこのキャッシュに含めません。</p>
+          <p class="cache-note" id="cache-retrieval-range"></p>
+        </div>
+        <p class="cache-note">最終集計：<time id="cache-observed-at">—</time></p>
+        <noscript><p>キャッシュ統計の自動更新には JavaScript が必要です。</p></noscript>
+      </section>
+
+      <h2>Your Connection Info</h2>
+      <div class="conn-box">
+        <div class="conn-row">
+          <span class="conn-label">Client IP:</span>
+          <span class="conn-val" id="client-ip"><span class="loading-pulse">Fetching...</span></span>
+        </div>
+        <div class="conn-row">
+          <span class="conn-label">Reverse DNS (PTR):</span>
+          <span class="conn-val" id="client-host"><span class="loading-pulse">Resolving...</span></span>
+        </div>
+        <div class="conn-row">
+          <span class="conn-label">MCP Access Status:</span>
+          <span class="conn-val" id="client-status"><span class="loading-pulse">Checking...</span></span>
+        </div>
+      </div>
+
+      <h2>Available Tools</h2>
+      <ul>
+        <li><code>read_tweet</code>: Fetch and display a single X/Twitter post with persistent caching</li>
+        <li><code>read_thread</code>: Unroll an X/Twitter thread into readable Markdown</li>
+        <li><code>read_user</code>: Fetch user profile data and statistics</li>
+        <li><code>download_media</code>: Download media attachments (images/videos) to disk</li>
+        <li><code>analyze_media</code>: Extract text from images using optical character recognition (OCR)</li>
+      </ul>
+
+      <h2>Connection Specifications</h2>
+      <ul>
+        <li><strong>Protocol</strong>: MCP (Streamable HTTP / SSE)</li>
+        <li><strong>Endpoint</strong>: <code>https://x-scraper.moukaeritai.work/mcp</code></li>
+      </ul>
+
+      <h2>Related Services</h2>
+      <ul>
+        <li><a href="https://searxng.moukaeritai.work/"><strong>SearXNG MCP Service</strong></a>: Privacy-respecting meta-search engine aggregating multiple providers</li>
+      </ul>
+    </div>
+  </div>
+
+  <script>
+    async function initClientInfo() {
+      const ipEl = document.getElementById("client-ip");
+      const hostEl = document.getElementById("client-host");
+      const statusEl = document.getElementById("client-status");
+
+      try {
+        const res = await fetch("/api/myip", { cache: "no-store" });
+        const data = await res.json();
+        const ip = data.ip;
+        ipEl.textContent = ip;
+
+        // Generate PTR query domain
+        let arpa = "";
+        if (ip.includes(":")) {
+          try {
+            const parts = ip.split("::");
+            const left = parts[0] ? parts[0].split(":") : [];
+            const right = parts[1] ? parts[1].split(":") : [];
+            const zeros = new Array(8 - left.length - right.length).fill("0");
+            const full = [...left, ...zeros, ...right].map(p => p.padStart(4, "0")).join("");
+            arpa = full.split("").reverse().join(".") + ".ip6.arpa";
+          } catch(e) {}
+        } else {
+          const octets = ip.split(".");
+          if (octets.length === 4) {
+            arpa = octets.reverse().join(".") + ".in-addr.arpa";
+          }
+        }
+
+        // Query Google Public DNS DoH
+        if (arpa) {
+          try {
+            const dnsRes = await fetch("https://dns.google/resolve?name=" + encodeURIComponent(arpa) + "&type=PTR");
+            const dnsData = await dnsRes.json();
+            if (dnsData.Answer && dnsData.Answer.length > 0) {
+              let ptr = dnsData.Answer[0].data;
+              if (ptr.endsWith(".")) ptr = ptr.slice(0, -1);
+              hostEl.textContent = ptr;
+            } else {
+              hostEl.textContent = "(No PTR record)";
+              hostEl.style.color = "var(--text-muted)";
+            }
+          } catch (dnsErr) {
+            hostEl.textContent = "(Lookup failed)";
+            hostEl.style.color = "var(--text-muted)";
+          }
+        } else {
+          hostEl.textContent = "(Invalid IP format)";
+        }
+
+        // Authorization check
+        if (ip.startsWith("133.71.")) {
+          statusEl.innerHTML = '<span class="status-tag status-trusted">✅ Authorized (Academic Institution)</span>';
+        } else if (ip === "127.0.0.1" || ip === "::1" || ip === "168.138.38.99") {
+          statusEl.innerHTML = '<span class="status-tag status-trusted">✅ Authorized (Admin / Local)</span>';
+        } else if (ip.startsWith("66.249.")) {
+          statusEl.innerHTML = '<span class="status-tag status-trusted">✅ Authorized (Google / Gemini)</span>';
+        } else {
+          statusEl.innerHTML = '<span class="status-tag status-restricted">🔒 Restricted (View Only)</span>';
+        }
+      } catch (err) {
+        ipEl.textContent = "Error";
+        hostEl.textContent = "Error";
+        statusEl.textContent = "Error";
+      }
+    }
+    initClientInfo();
+  </script>
+  <script>
+    (() => {
+      const refreshInterval = 10000;
+      const section = document.getElementById("cache-section");
+      const button = document.getElementById("cache-refresh");
+      const status = document.getElementById("cache-status");
+      const error = document.getElementById("cache-error");
+      const observed = document.getElementById("cache-observed-at");
+      const kinds = document.getElementById("cache-kinds");
+      const files = document.getElementById("cache-files");
+      const labels = new Map([["tweet", "投稿"], ["user", "プロフィール"], ["timeline", "タイムライン"], ["conversation", "会話・返信"], ["trends", "トレンド"]]);
+      const fileLabels = new Map([["database", "SQLite 本体（DB）"], ["wal", "書き込みログ（WAL）"], ["shm", "共有管理情報（SHM）"]]);
+      let busy = false;
+      let timer;
+      let lastSuccess = null;
+      const count = value => Number(value).toLocaleString("ja-JP");
+      const date = value => new Date(value).toLocaleString("ja-JP", { timeZoneName: "short" });
+      function bytes(value) {
+        if (!Number.isFinite(value) || value < 0) throw new Error("Invalid size");
+        const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+        const index = value ? Math.min(Math.floor(Math.log(value) / Math.log(1024)), units.length - 1) : 0;
+        return (value / (1024 ** index)).toLocaleString("ja-JP", { maximumFractionDigits: index ? 1 : 0 }) + " " + units[index];
+      }
+      function cell(row, text, number = false) {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (number) td.className = "number";
+        row.appendChild(td);
+        return td;
+      }
+      function render(data) {
+        if (!Number.isFinite(data.summary?.entries) || !Number.isFinite(data.summary?.json_bytes) ||
+            !Number.isFinite(data.total_file_bytes) || !Array.isArray(data.groups) || !Array.isArray(data.files) ||
+            !Number.isFinite(Date.parse(data.observed_at))) throw new Error("Invalid statistics");
+        const kindRows = document.createDocumentFragment();
+        for (const group of data.groups) {
+          const row = document.createElement("tr");
+          const name = cell(row, labels.get(group.kind) || group.kind);
+          let detail = "";
+          if (group.kind === "timeline") detail = "延べ " + count(group.timeline_posts) + " 投稿";
+          if (group.kind === "conversation") detail = "返信は延べ " + count(group.conversation_replies) + " 件";
+          if (group.kind === "trends") detail = count(group.trends_items) + " 項目";
+          if (detail) { const small = document.createElement("small"); small.textContent = detail; name.appendChild(small); }
+          cell(row, count(group.entries), true);
+          cell(row, bytes(group.json_bytes), true);
+          kindRows.appendChild(row);
+        }
+        if (!data.groups.length) {
+          const row = document.createElement("tr");
+          const message = cell(row, "保存済みのデータはありません。");
+          message.colSpan = 3;
+          kindRows.appendChild(row);
+        }
+        const fileRows = document.createDocumentFragment();
+        for (const file of data.files) {
+          const row = document.createElement("tr");
+          const name = cell(row, fileLabels.get(file.role) || file.role);
+          const small = document.createElement("small"); small.textContent = file.name; name.appendChild(small);
+          cell(row, file.exists ? bytes(file.bytes) : "なし", true);
+          fileRows.appendChild(row);
+        }
+        kinds.replaceChildren(kindRows);
+        files.replaceChildren(fileRows);
+        document.getElementById("cache-total-records").textContent = count(data.summary.entries) + " 件";
+        document.getElementById("cache-total-files").textContent = bytes(data.total_file_bytes);
+        document.getElementById("cache-total-json").textContent = bytes(data.summary.json_bytes);
+        const range = document.getElementById("cache-retrieval-range");
+        range.textContent = data.summary.oldest_fetched_at_utc && data.summary.newest_fetched_at_utc
+          ? "保存データの取得日時：" + date(data.summary.oldest_fetched_at_utc) + " ～ " + date(data.summary.newest_fetched_at_utc)
+          : "保存データの取得日時：—";
+        observed.dateTime = data.observed_at;
+        observed.textContent = date(data.observed_at);
+        observed.title = data.observed_at;
+      }
+      async function refresh() {
+        if (busy) return;
+        busy = true;
+        clearTimeout(timer);
+        button.disabled = true;
+        section.setAttribute("aria-busy", "true");
+        const controller = new AbortController();
+        const timeout = setTimeout(() => controller.abort(), 8000);
+        try {
+          const response = await fetch("/api/cache-stats", { cache: "no-store", signal: controller.signal });
+          if (!response.ok) throw new Error("Statistics unavailable");
+          const data = await response.json();
+          render(data);
+          lastSuccess = data.observed_at;
+          section.dataset.state = "live";
+          status.textContent = "最新の集計結果 · 10秒ごとに自動更新";
+          error.hidden = true;
+        } catch {
+          section.dataset.state = lastSuccess ? "stale" : "error";
+          status.textContent = lastSuccess ? "前回の集計を表示中 · 自動で再試行します" : "集計を取得できませんでした";
+          error.textContent = lastSuccess
+            ? "更新に失敗しました。表示されている値は前回の集計時点のものです。"
+            : "キャッシュ統計を取得できません。しばらく待つか「今すぐ更新」を押してください。";
+          error.hidden = false;
+        } finally {
+          clearTimeout(timeout);
+          busy = false;
+          button.disabled = false;
+          section.setAttribute("aria-busy", "false");
+          if (!document.hidden) timer = setTimeout(refresh, refreshInterval);
+        }
+      }
+      button.addEventListener("click", refresh);
+      document.addEventListener("visibilitychange", () => {
+        clearTimeout(timer);
+        if (!document.hidden) refresh();
+      });
+      window.addEventListener("focus", () => { if (!document.hidden) refresh(); });
+      window.addEventListener("pageshow", refresh);
+      refresh();
+    })();
+  </script>
+</body>
+</html>

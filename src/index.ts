@@ -15,6 +15,7 @@ import { SqliteCache, formatCacheInfo, type CacheInfo } from "./cache.js";
 import { performance } from "node:perf_hooks";
 import { attachResponseCapture, describeMessage, getClientIp, readJsonBody, scanResponses } from "./callLog.js";
 import { serverVersion } from "./version.js";
+import { readCacheStatistics } from "./cacheStats.js";
 import type { FxTweetAuthor, FxTweet, FxArticle, FxArticleEntity } from "./types.js";
 
 const VERSION = serverVersion();
@@ -1588,6 +1589,27 @@ async function main() {
   if (transport === "streamable-http" || transport === "http") {
     const httpServer = createHttpServer(async (req, res) => {
       try {
+        if (req.url?.split("?")[0] === "/api/cache-stats") {
+          const headers = {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store, max-age=0",
+            "X-Content-Type-Options": "nosniff",
+          };
+          if (req.method !== "GET" && req.method !== "HEAD") {
+            res.writeHead(405, { ...headers, Allow: "GET, HEAD" });
+            res.end(JSON.stringify({ error: "Method not allowed" }));
+            return;
+          }
+          try {
+            const stats = readCacheStatistics(cache.path);
+            res.writeHead(200, headers);
+            res.end(req.method === "HEAD" ? undefined : JSON.stringify(stats));
+          } catch {
+            res.writeHead(503, headers);
+            res.end(req.method === "HEAD" ? undefined : JSON.stringify({ error: "Cache statistics are temporarily unavailable" }));
+          }
+          return;
+        }
         if (req.url === "/healthz") {
           res.writeHead(200, { "Content-Type": "application/json" });
           res.end(JSON.stringify({ status: "ok", server: "x-scraper", version: VERSION, mcp_path: "/mcp" }));

@@ -204,6 +204,23 @@ actual fork commit, with `.dirty` for uncommitted changes. A source archive
 without Git metadata reports `1.0.0+local.archive`. When adopting a new upstream
 version, update the numeric base to match that upstream version.
 
+## Live cache statistics
+
+In Streamable HTTP mode, `GET /api/cache-stats` returns a fresh read-only SQLite
+snapshot for each request. It includes record counts and JSON bytes by kind,
+embedded timeline/conversation/trend counts, retrieval-time range, and file sizes
+for the database, WAL, and SHM. Responses use `Cache-Control: no-store` and contain
+aggregates only, without post text, account handles, cache keys, or local paths.
+An unavailable cache returns HTTP 503 rather than fabricated empty statistics.
+
+`web/index.html` is the service landing page. Serve it at `/` and proxy
+`/api/cache-stats` to the same HTTP server on the same origin. The page requests
+statistics immediately, every 10 seconds while visible, and when returning to the
+tab. It has a manual refresh button and marks previous data as stale after a
+failed update. HTML should also be served with `Cache-Control: no-store`.
+The statistics request reads saved data; it does not refresh upstream posts or
+change the cache's no-expiry policy.
+
 ## How It Works
 
 Uses the free [FxTwitter API](https://github.com/FixTweet/FxTwitter) — the same backend that powers fxtwitter.com embed links. No authentication needed, no rate limits enforced (just don't abuse it).
