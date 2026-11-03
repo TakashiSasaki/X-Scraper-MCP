@@ -179,3 +179,74 @@ test("HTTP transport: handles HEAD /mcp probe and logs POST requests to stderr",
     proc.kill();
   }
 });
+
+test("HTTP transport: MCP_LOG_QUIET=1 suppresses routine initialize but logs tools/call", async () => {
+  const { spawn } = await import("node:child_process");
+  const { join } = await import("node:path");
+  const { fileURLToPath } = await import("node:url");
+
+  const root = fileURLToPath(new URL("../", import.meta.url));
+  const port = 18780 + Math.floor(Math.random() * 500);
+
+  const proc = spawn(process.execPath, [join(root, "dist/index.js"), "--transport", "streamable-http", "--port", String(port)], {
+    env: { ...process.env, MCP_LOG_QUIET: "1" },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+
+  const stderrChunks: string[] = [];
+  proc.stderr.on("data", (chunk) => stderrChunks.push(chunk.toString("utf8")));
+
+  await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("Timeout waiting for server startup")), 5000);
+    const check = () => {
+      if (stderrChunks.some((c) => c.includes("listening on http://"))) {
+        clearTimeout(timer);
+        resolve();
+      } else {
+        setTimeout(check, 50);
+      }
+    };
+    check();
+  });
+
+  try {
+    // POST initialize
+    const initPayload = {
+      jsonrpc: "2.0",
+      id: 1,
+      method: "initialize",
+      params: { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "test", version: "1.0" } },
+    };
+    const postResp = await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify(initPayload),
+    });
+    assert.equal(postResp.status, 200);
+
+    // Wait and verify initialize was NOT logged
+    await new Promise((r) => setTimeout(r, 100));
+    let allStderr = stderrChunks.join("");
+    assert.doesNotMatch(allStderr, /mcp_call .*"method":\s*"initialize"/);
+
+    // POST tools/call
+    const callPayload = {
+      jsonrpc: "2.0",
+      id: 2,
+      method: "tools/call",
+      params: { name: "read_tweet", arguments: { url: "invalid" } },
+    };
+    await fetch(`http://127.0.0.1:${port}/mcp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      body: JSON.stringify(callPayload),
+    });
+
+    await new Promise((r) => setTimeout(r, 100));
+    allStderr = stderrChunks.join("");
+    assert.match(allStderr, /mcp_call .*"method":\s*"tools\/call"/);
+    assert.match(allStderr, /"tool":\s*"read_tweet"/);
+  } finally {
+    proc.kill();
+  }
+});

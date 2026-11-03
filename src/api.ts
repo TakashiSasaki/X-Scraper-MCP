@@ -60,7 +60,17 @@ export class FxTwitterClient {
     const cacheKey = `${key}:${safeCount}`;
     const result = await this.cache.getOrFetch(
       "timeline", cacheKey,
-      () => this.request<FxUserTimelineResponse>(`/2/profile/${encodeURIComponent(key)}/statuses?count=${safeCount}`),
+      async () => {
+        const res = await this.request<FxUserTimelineResponse>(`/2/profile/${encodeURIComponent(key)}/statuses?count=${safeCount}`);
+        if (isRecord(res) && res.code === 200 && Array.isArray(res.results)) {
+          for (const item of res.results) {
+            if (isRecord(item) && typeof item.id === "string") {
+              this.cache.set("tweet", item.id, { code: 200, message: "OK", tweet: item });
+            }
+          }
+        }
+        return res;
+      },
       (value): value is FxUserTimelineResponse => isRecord(value) && value.code === 200 && Array.isArray(value.results),
       refresh,
     );
@@ -71,7 +81,22 @@ export class FxTwitterClient {
     const id = tweetId.trim();
     const result = await this.cache.getOrFetch(
       "conversation", id,
-      () => this.request<FxConversationResponse>(`/2/conversation/${encodeURIComponent(id)}`),
+      async () => {
+        const conv = await this.request<FxConversationResponse>(`/2/conversation/${encodeURIComponent(id)}`);
+        if (isRecord(conv) && conv.code === 200) {
+          if (isRecord(conv.status) && typeof conv.status.id === "string") {
+            this.cache.set("tweet", conv.status.id, { code: 200, message: "OK", tweet: conv.status });
+          }
+          if (Array.isArray(conv.thread)) {
+            for (const item of conv.thread) {
+              if (isRecord(item) && typeof item.id === "string") {
+                this.cache.set("tweet", item.id, { code: 200, message: "OK", tweet: item });
+              }
+            }
+          }
+        }
+        return conv;
+      },
       (value): value is FxConversationResponse => isRecord(value) && value.code === 200 && isRecord(value.status),
       refresh,
     );

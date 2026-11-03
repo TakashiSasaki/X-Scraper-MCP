@@ -35435,7 +35435,17 @@ var FxTwitterClient = class {
     const result = await this.cache.getOrFetch(
       "timeline",
       cacheKey2,
-      () => this.request(`/2/profile/${encodeURIComponent(key)}/statuses?count=${safeCount}`),
+      async () => {
+        const res = await this.request(`/2/profile/${encodeURIComponent(key)}/statuses?count=${safeCount}`);
+        if (isRecord(res) && res.code === 200 && Array.isArray(res.results)) {
+          for (const item of res.results) {
+            if (isRecord(item) && typeof item.id === "string") {
+              this.cache.set("tweet", item.id, { code: 200, message: "OK", tweet: item });
+            }
+          }
+        }
+        return res;
+      },
       (value) => isRecord(value) && value.code === 200 && Array.isArray(value.results),
       refresh
     );
@@ -35446,7 +35456,22 @@ var FxTwitterClient = class {
     const result = await this.cache.getOrFetch(
       "conversation",
       id,
-      () => this.request(`/2/conversation/${encodeURIComponent(id)}`),
+      async () => {
+        const conv = await this.request(`/2/conversation/${encodeURIComponent(id)}`);
+        if (isRecord(conv) && conv.code === 200) {
+          if (isRecord(conv.status) && typeof conv.status.id === "string") {
+            this.cache.set("tweet", conv.status.id, { code: 200, message: "OK", tweet: conv.status });
+          }
+          if (Array.isArray(conv.thread)) {
+            for (const item of conv.thread) {
+              if (isRecord(item) && typeof item.id === "string") {
+                this.cache.set("tweet", item.id, { code: 200, message: "OK", tweet: item });
+              }
+            }
+          }
+        }
+        return conv;
+      },
       (value) => isRecord(value) && value.code === 200 && isRecord(value.status),
       refresh
     );
@@ -35537,6 +35562,9 @@ var SqliteCache = class {
     } catch (error48) {
       this.report("write", error48);
     }
+  }
+  set(kind, key, value) {
+    this.write(kind, key, value, this.now());
   }
   async getOrFetch(kind, key, fetchValue, accept, refresh = false) {
     if (!refresh) {
@@ -35766,6 +35794,36 @@ async function fetchImageContent(url2, maxBytes = 8 * 1024 * 1024) {
   } catch {
     return null;
   }
+}
+function extractMediaUrls(tweet) {
+  const urls = [];
+  if (tweet.media?.photos?.length) {
+    for (const photo of tweet.media.photos) {
+      if (photo.url && !urls.includes(photo.url)) {
+        urls.push(photo.url);
+      }
+    }
+  }
+  if (tweet.media?.videos?.length) {
+    for (const video of tweet.media.videos) {
+      if (video.thumbnail_url && !urls.includes(video.thumbnail_url)) {
+        urls.push(video.thumbnail_url);
+      }
+    }
+  }
+  return urls;
+}
+async function fetchImagesForTweets(tweets, maxImages = 6) {
+  const images = [];
+  for (const tweet of tweets) {
+    const urls = extractMediaUrls(tweet);
+    for (const url2 of urls) {
+      if (images.length >= maxImages) return images;
+      const img = await fetchImageContent(url2);
+      if (img) images.push(img);
+    }
+  }
+  return images;
 }
 function parseUserUrl(input) {
   input = input.trim();
@@ -36070,13 +36128,9 @@ function registerTools(server) {
         const content = [
           { type: "text", text: formatTweet(data.tweet) + formatCacheInfo(data.cache) }
         ];
-        if (include_media && data.tweet.media?.photos?.length) {
-          for (const photo of data.tweet.media.photos) {
-            const img = await fetchImageContent(photo.url);
-            if (img) {
-              content.push(img);
-            }
-          }
+        if (include_media) {
+          const images = await fetchImagesForTweets([data.tweet], 4);
+          content.push(...images);
         }
         return { content };
       } catch (err) {
@@ -36103,10 +36157,11 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
         "One or more X/Twitter URLs or tweet IDs, separated by commas or newlines. E.g. 'https://x.com/user/status/111, https://x.com/user/status/222' or just a single URL."
       ),
       max_tweets: external_exports3.number().optional().default(50).describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)"),
+      include_media: external_exports3.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in the thread (up to 8 images)."),
       refresh: external_exports3.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data.")
     },
     READ_ONLY,
-    async ({ urls, max_tweets, refresh }) => {
+    async ({ urls, max_tweets, include_media, refresh }) => {
       const parsedUrls = parseMultipleUrls(urls);
       if (parsedUrls.length === 0) {
         return {
@@ -36203,14 +36258,17 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
           const hint = tweet.replying_to_status ? "" : tweet.replies > 0 ? `
 
 \u{1F4A1} **Tip:** This looks like the first tweet of a thread (${tweet.replies} replies). To unroll the full thread, provide the URL of the **last** tweet in the thread, or multiple tweet URLs from the thread.` : "";
-          return {
-            content: [{
-              type: "text",
-              text: `# Single Tweet
+          const singleContent = [{
+            type: "text",
+            text: `# Single Tweet
 
 ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
-            }]
-          };
+          }];
+          if (include_media) {
+            const imgs = await fetchImagesForTweets([tweet], 4);
+            singleContent.push(...imgs);
+          }
+          return { content: singleContent };
         }
         const parts = [];
         parts.push(`# Thread by @${authorScreenName} (${threadTweets.length} tweets)`);
@@ -36231,9 +36289,14 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           parts.push("");
           parts.push("*Thread children discovered via syndication timeline.*");
         }
-        return {
-          content: [{ type: "text", text: parts.join("\n") }]
-        };
+        const content = [
+          { type: "text", text: parts.join("\n") }
+        ];
+        if (include_media && threadTweets.length > 0) {
+          const images = await fetchImagesForTweets(threadTweets, 8);
+          content.push(...images);
+        }
+        return { content };
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error unrolling thread: ${err}` }],
@@ -36283,10 +36346,11 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
     {
       user: external_exports3.string().describe("X/Twitter username, @handle, or profile URL (e.g. @TakashiSasaki or https://x.com/username)"),
       count: external_exports3.number().optional().default(20).describe("Number of recent posts to fetch (max 20, default: 20)"),
+      include_media: external_exports3.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in recent posts (up to 6 images)."),
       refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache.")
     },
     READ_ONLY,
-    async ({ user, count, refresh }) => {
+    async ({ user, count, include_media, refresh }) => {
       const username = parseUserUrl(user);
       if (!username) {
         return {
@@ -36318,9 +36382,14 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           parts.push("");
         }
         parts.push(formatCacheInfo(data.cache));
-        return {
-          content: [{ type: "text", text: parts.join("\n") }]
-        };
+        const content = [
+          { type: "text", text: parts.join("\n") }
+        ];
+        if (include_media && data.results.length > 0) {
+          const images = await fetchImagesForTweets(data.results, 6);
+          content.push(...images);
+        }
+        return { content };
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error fetching timeline for @${username}: ${err}` }],
@@ -36335,10 +36404,11 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
     {
       url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
       include_replies: external_exports3.boolean().optional().default(true).describe("Include top replies to the post from other users (default: true)"),
+      include_media: external_exports3.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in the conversation (up to 8 images)."),
       refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache.")
     },
     READ_ONLY,
-    async ({ url: url2, include_replies, refresh }) => {
+    async ({ url: url2, include_replies, include_media, refresh }) => {
       const parsed = parseTweetUrl(url2);
       if (!parsed) {
         return {
@@ -36385,9 +36455,18 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           }
         }
         parts.push(formatCacheInfo(data.cache));
-        return {
-          content: [{ type: "text", text: parts.join("\n") }]
-        };
+        const content = [
+          { type: "text", text: parts.join("\n") }
+        ];
+        if (include_media) {
+          const allTweets = [...thread];
+          if (include_replies && data.replies) {
+            allTweets.push(...data.replies);
+          }
+          const images = await fetchImagesForTweets(allTweets, 8);
+          content.push(...images);
+        }
+        return { content };
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error fetching conversation: ${err}` }],
@@ -36854,9 +36933,14 @@ async function main() {
               const outcomes = scanResponses(capture.getCapturedText(), wantedIds);
               for (const info of infos) {
                 const outcome = outcomes.get(info.id) ?? (info.id === null || info.id === void 0 ? "accepted" : res.statusCode >= 400 ? "http_error" : "n/a");
-                console.error(
-                  `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
-                );
+                const isQuiet = process.env.MCP_LOG_QUIET === "1";
+                const isToolCall = info.method === "tools/call";
+                const isError = res.statusCode >= 400 || typeof outcome === "string" && outcome.endsWith("_error");
+                if (!isQuiet || isToolCall || isError) {
+                  console.error(
+                    `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
+                  );
+                }
               }
             };
             res.on("finish", logOutcome);
@@ -36877,9 +36961,13 @@ async function main() {
               if (logged) return;
               logged = true;
               const elapsedMs = Math.round(import_node_perf_hooks.performance.now() - start);
-              console.error(
-                `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, client })}`
-              );
+              const isQuiet = process.env.MCP_LOG_QUIET === "1";
+              const isError = res.statusCode >= 400;
+              if (!isQuiet || isError) {
+                console.error(
+                  `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, client })}`
+                );
+              }
             };
             res.on("finish", logOutcome);
             res.on("close", logOutcome);

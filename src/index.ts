@@ -102,6 +102,41 @@ async function fetchImageContent(
   }
 }
 
+function extractMediaUrls(tweet: FxTweet): string[] {
+  const urls: string[] = [];
+  if (tweet.media?.photos?.length) {
+    for (const photo of tweet.media.photos) {
+      if (photo.url && !urls.includes(photo.url)) {
+        urls.push(photo.url);
+      }
+    }
+  }
+  if (tweet.media?.videos?.length) {
+    for (const video of tweet.media.videos) {
+      if (video.thumbnail_url && !urls.includes(video.thumbnail_url)) {
+        urls.push(video.thumbnail_url);
+      }
+    }
+  }
+  return urls;
+}
+
+async function fetchImagesForTweets(
+  tweets: FxTweet[],
+  maxImages = 6
+): Promise<InlineImageContent[]> {
+  const images: InlineImageContent[] = [];
+  for (const tweet of tweets) {
+    const urls = extractMediaUrls(tweet);
+    for (const url of urls) {
+      if (images.length >= maxImages) return images;
+      const img = await fetchImageContent(url);
+      if (img) images.push(img);
+    }
+  }
+  return images;
+}
+
 /**
  * Extract username from various X/Twitter profile URL formats.
  */
@@ -500,13 +535,9 @@ server.tool(
         { type: "text" as const, text: formatTweet(data.tweet) + formatCacheInfo(data.cache) },
       ];
 
-      if (include_media && data.tweet.media?.photos?.length) {
-        for (const photo of data.tweet.media.photos) {
-          const img = await fetchImageContent(photo.url);
-          if (img) {
-            content.push(img);
-          }
-        }
+      if (include_media) {
+        const images = await fetchImagesForTweets([data.tweet], 4);
+        content.push(...images);
       }
 
       return { content };
@@ -542,10 +573,11 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
       .optional()
       .default(50)
       .describe("Maximum number of tweets to fetch (default 50, to avoid infinite loops)"),
+    include_media: z.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in the thread (up to 8 images)."),
     refresh: z.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data."),
   },
   READ_ONLY,
-  async ({ urls, max_tweets, refresh }) => {
+  async ({ urls, max_tweets, include_media, refresh }) => {
     const parsedUrls = parseMultipleUrls(urls);
     if (parsedUrls.length === 0) {
       return {
@@ -667,12 +699,18 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
           : tweet.replies > 0
           ? `\n\n💡 **Tip:** This looks like the first tweet of a thread (${tweet.replies} replies). To unroll the full thread, provide the URL of the **last** tweet in the thread, or multiple tweet URLs from the thread.`
           : "";
-        return {
-          content: [{
-            type: "text" as const,
-            text: `# Single Tweet\n\n${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`,
-          }],
-        };
+        const singleContent: Array<
+          | { type: "text"; text: string }
+          | { type: "image"; data: string; mimeType: string }
+        > = [{
+          type: "text" as const,
+          text: `# Single Tweet\n\n${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`,
+        }];
+        if (include_media) {
+          const imgs = await fetchImagesForTweets([tweet], 4);
+          singleContent.push(...imgs);
+        }
+        return { content: singleContent };
       }
 
       // Format the thread
@@ -700,9 +738,17 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
         parts.push("*Thread children discovered via syndication timeline.*");
       }
 
-      return {
-        content: [{ type: "text" as const, text: parts.join("\n") }],
-      };
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; data: string; mimeType: string }
+      > = [
+        { type: "text" as const, text: parts.join("\n") },
+      ];
+      if (include_media && threadTweets.length > 0) {
+        const images = await fetchImagesForTweets(threadTweets, 8);
+        content.push(...images);
+      }
+      return { content };
     } catch (err) {
       return {
         content: [{ type: "text" as const, text: `Error unrolling thread: ${err}` }],
@@ -759,10 +805,11 @@ server.tool(
   {
     user: z.string().describe("X/Twitter username, @handle, or profile URL (e.g. @TakashiSasaki or https://x.com/username)"),
     count: z.number().optional().default(20).describe("Number of recent posts to fetch (max 20, default: 20)"),
+    include_media: z.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in recent posts (up to 6 images)."),
     refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache."),
   },
   READ_ONLY,
-  async ({ user, count, refresh }) => {
+  async ({ user, count, include_media, refresh }) => {
     const username = parseUserUrl(user);
     if (!username) {
       return {
@@ -794,9 +841,17 @@ server.tool(
         parts.push("");
       }
       parts.push(formatCacheInfo(data.cache));
-      return {
-        content: [{ type: "text" as const, text: parts.join("\n") }],
-      };
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; data: string; mimeType: string }
+      > = [
+        { type: "text" as const, text: parts.join("\n") },
+      ];
+      if (include_media && data.results.length > 0) {
+        const images = await fetchImagesForTweets(data.results, 6);
+        content.push(...images);
+      }
+      return { content };
     } catch (err) {
       return {
         content: [{ type: "text" as const, text: `Error fetching timeline for @${username}: ${err}` }],
@@ -814,10 +869,11 @@ server.tool(
   {
     url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
     include_replies: z.boolean().optional().default(true).describe("Include top replies to the post from other users (default: true)"),
+    include_media: z.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in the conversation (up to 8 images)."),
     refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache."),
   },
   READ_ONLY,
-  async ({ url, include_replies, refresh }) => {
+  async ({ url, include_replies, include_media, refresh }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
       return {
@@ -868,9 +924,21 @@ server.tool(
       }
 
       parts.push(formatCacheInfo(data.cache));
-      return {
-        content: [{ type: "text" as const, text: parts.join("\n") }],
-      };
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; data: string; mimeType: string }
+      > = [
+        { type: "text" as const, text: parts.join("\n") },
+      ];
+      if (include_media) {
+        const allTweets: FxTweet[] = [...thread];
+        if (include_replies && data.replies) {
+          allTweets.push(...data.replies);
+        }
+        const images = await fetchImagesForTweets(allTweets, 8);
+        content.push(...images);
+      }
+      return { content };
     } catch (err) {
       return {
         content: [{ type: "text" as const, text: `Error fetching conversation: ${err}` }],
@@ -1447,9 +1515,14 @@ async function main() {
                     : res.statusCode >= 400
                       ? "http_error"
                       : "n/a");
-                console.error(
-                  `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
-                );
+                const isQuiet = process.env.MCP_LOG_QUIET === "1";
+                const isToolCall = info.method === "tools/call";
+                const isError = res.statusCode >= 400 || (typeof outcome === "string" && outcome.endsWith("_error"));
+                if (!isQuiet || isToolCall || isError) {
+                  console.error(
+                    `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
+                  );
+                }
               }
             };
             res.on("finish", logOutcome);
@@ -1470,9 +1543,13 @@ async function main() {
               if (logged) return;
               logged = true;
               const elapsedMs = Math.round(performance.now() - start);
-              console.error(
-                `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, client })}`
-              );
+              const isQuiet = process.env.MCP_LOG_QUIET === "1";
+              const isError = res.statusCode >= 400;
+              if (!isQuiet || isError) {
+                console.error(
+                  `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, client })}`
+                );
+              }
             };
             res.on("finish", logOutcome);
             res.on("close", logOutcome);

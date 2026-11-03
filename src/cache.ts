@@ -93,6 +93,10 @@ export class SqliteCache {
     }
   }
 
+  set<T>(kind: string, key: string, value: T): void {
+    this.write(kind, key, value, this.now());
+  }
+
   async getOrFetch<T>(
     kind: string,
     key: string,

@@ -90,11 +90,12 @@ for (const artifact of ["index.js", "index.cjs"]) {
     writeFileSync(feedPath, JSON.stringify(feed));
 
     const resMedia = await client.callTool({ name: "read_tweet", arguments: { url: "12", include_media: true } });
-    assert.equal(resMedia.content.length, 3); // 1 text + 2 images
+    assert.equal(resMedia.content.length, 4); // 1 text + 2 photos + 1 video thumbnail
     assert.equal(resMedia.content[0].type, "text");
     assert.equal(resMedia.content[1].type, "image");
     assert.equal((resMedia.content[1] as any).mimeType, "image/png");
     assert.equal(resMedia.content[2].type, "image");
+    assert.equal(resMedia.content[3].type, "image");
     assert.equal(apiRequests().length, 8); // tweet 12 was fetched
 
     // download_media without output_dir
@@ -137,6 +138,11 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.match((resConv.content[0] as any).text, /Top Replies/);
     assert.match((resConv.content[0] as any).text, /great reply/);
 
+    const resConvMedia = await client.callTool({ name: "read_conversation", arguments: { url: "12", include_media: true } });
+    assert.equal(resConvMedia.content.length, 4); // 1 text + 2 photos + 1 video thumbnail
+    assert.equal(resConvMedia.content[0].type, "text");
+    assert.equal(resConvMedia.content[1].type, "image");
+
     const resTrends = await client.callTool({ name: "read_trends", arguments: {} });
     assert.match((resTrends.content[0] as any).text, /Trending Topics on X/);
     assert.match((resTrends.content[0] as any).text, /Artificial Intelligence/);
@@ -144,19 +150,19 @@ for (const artifact of ["index.js", "index.cjs"]) {
     await call("read_tweet", { url: "invalid" }, true);
     await call("read_tweet", { url: "404" }, true);
     await call("read_tweet", { url: "404" }, true);
-    assert.equal(apiRequests().length, 12); // error responses weren't saved
+    assert.equal(apiRequests().length, 13); // error responses weren't saved
 
     await client.close();
     client = await open();
     assert.match(await call("read_tweet", { url: "10" }), /saved response/);
     assert.match(await call("read_user", { user: "alice" }), /saved response/);
-    assert.equal(apiRequests().length, 12);
+    assert.equal(apiRequests().length, 13);
     feed.tweets["10"].text = "updated post";
     writeFileSync(feedPath, JSON.stringify(feed));
     assert.doesNotMatch(await call("read_tweet", { url: "10" }), /updated post/);
     assert.match(await call("read_tweet", { url: "10", refresh: true }), /updated post/);
     assert.match(await call("read_tweet", { url: "10" }), /updated post/);
-    assert.equal(apiRequests().length, 13);
+    assert.equal(apiRequests().length, 14);
   });
 }
 
