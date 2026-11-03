@@ -35825,6 +35825,21 @@ async function fetchImagesForTweets(tweets, maxImages = 6) {
   }
   return images;
 }
+function getReplyingTo(tweet) {
+  let screenName = null;
+  let statusId = typeof tweet.replying_to_status === "string" ? tweet.replying_to_status : null;
+  if (typeof tweet.replying_to === "string") {
+    screenName = tweet.replying_to;
+  } else if (tweet.replying_to && typeof tweet.replying_to === "object") {
+    if (typeof tweet.replying_to.screen_name === "string") {
+      screenName = tweet.replying_to.screen_name;
+    }
+    if (!statusId && typeof tweet.replying_to.status === "string") {
+      statusId = tweet.replying_to.status;
+    }
+  }
+  return { screenName, statusId };
+}
 function parseUserUrl(input) {
   input = input.trim();
   if (input.startsWith("@")) return input.slice(1);
@@ -36199,7 +36214,7 @@ TIP: If you have the first tweet of a thread and it says "1/\u2193", try providi
             if (fetchedTweets.has(current.replying_to_status)) break;
             try {
               const parentData = await fetchTweet(
-                current.replying_to || authorScreenName,
+                getReplyingTo(current).screenName || authorScreenName,
                 current.replying_to_status,
                 refresh
               );
@@ -36442,7 +36457,8 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
         const communityReplies = [];
         for (const r of rawReplies) {
           const isAuthor = r.author?.screen_name?.toLowerCase() === authorScreenName;
-          const isThreadContinuation = isAuthor && (r.replying_to_status === data.status.id || r.replying_to_status && seenAuthorIds.has(r.replying_to_status) || r.replying_to?.toLowerCase() === authorScreenName || !r.replying_to);
+          const replyInfo = getReplyingTo(r);
+          const isThreadContinuation = isAuthor && (replyInfo.statusId === data.status.id || replyInfo.statusId && seenAuthorIds.has(replyInfo.statusId) || replyInfo.screenName?.toLowerCase() === authorScreenName || !replyInfo.screenName);
           if (isThreadContinuation) {
             if (!seenAuthorIds.has(r.id)) {
               authorPosts.push(r);
@@ -36484,14 +36500,17 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
             tweetLabelMap.set(r.id, `Reply #${i + 1}`);
             const isAuthorReply = r.author?.screen_name?.toLowerCase() === authorScreenName;
             const authorBadge = isAuthorReply ? " **[Author]**" : "";
+            const replyInfo = getReplyingTo(r);
             let parentRef = "";
-            if (r.replying_to_status) {
-              const parentLabel = tweetLabelMap.get(r.replying_to_status);
+            if (replyInfo.statusId) {
+              const parentLabel = tweetLabelMap.get(replyInfo.statusId);
               if (parentLabel) {
                 parentRef = `*In reply to ${parentLabel}* \xB7 `;
-              } else if (r.replying_to) {
-                parentRef = `*In reply to @${r.replying_to}* \xB7 `;
+              } else if (replyInfo.screenName) {
+                parentRef = `*In reply to @${replyInfo.screenName}* \xB7 `;
               }
+            } else if (replyInfo.screenName) {
+              parentRef = `*In reply to @${replyInfo.screenName}* \xB7 `;
             }
             const stats = [
               `${formatNumber(r.likes)} likes`,

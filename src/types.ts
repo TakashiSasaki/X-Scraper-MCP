@@ -116,7 +116,7 @@ export interface FxTweet {
   created_at: string;
   created_timestamp: number;
   lang: string;
-  replying_to: string | null;
+  replying_to: string | { screen_name?: string; status?: string; url?: string; profile_url?: string } | null;
   replying_to_status: string | null;
   source: string;
   media?: FxTweetMedia;
