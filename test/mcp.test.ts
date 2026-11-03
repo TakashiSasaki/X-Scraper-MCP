@@ -134,9 +134,11 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.match((resTimeline.content[0] as any).text, /post 10/);
 
     const resConv = await client.callTool({ name: "read_conversation", arguments: { url: "10" } });
-    assert.match((resConv.content[0] as any).text, /Conversation Thread by @alice/);
-    assert.match((resConv.content[0] as any).text, /Top Replies/);
-    assert.match((resConv.content[0] as any).text, /great reply/);
+    assert.match((resConv.content[0] as any).text, /Conversation Thread by @alice \(2 post\(s\)\)/);
+    assert.match((resConv.content[0] as any).text, /Top Replies \(1\)/);
+    assert.match((resConv.content[0] as any).text, /great reply from bob/);
+    assert.match((resConv.content[0] as any).text, /In reply to original post/);
+    assert.doesNotMatch((resConv.content[0] as any).text, /Source:\s*undefined/);
 
     const resConvMedia = await client.callTool({ name: "read_conversation", arguments: { url: "12", include_media: true } });
     assert.equal(resConvMedia.content.length, 4); // 1 text + 2 photos + 1 video thumbnail

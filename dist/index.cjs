@@ -36063,7 +36063,9 @@ function formatTweet(tweet, index) {
   ].join(" \xB7 ");
   parts.push(`*${stats}*`);
   parts.push(`*${tweet.created_at}*`);
-  parts.push(`*Source: ${tweet.source}*`);
+  if (tweet.source && tweet.source !== "undefined") {
+    parts.push(`*Source: ${tweet.source}*`);
+  }
   parts.push(`*URL: ${tweet.url}*`);
   return parts.join("\n");
 }
@@ -36400,15 +36402,16 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
   );
   server.tool(
     "read_conversation",
-    "Fetch an unrolled conversation thread and its top replies from an X/Twitter post. Accepts any tweet URL or ID. Returns the author's unrolled thread plus public replies and community reactions.",
+    "Fetch an unrolled conversation thread and its top replies from an X/Twitter post. Accepts any tweet URL or ID. Automatically partitions the author's unrolled thread from community replies with visible parent-reply relationships.",
     {
       url: external_exports3.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
-      include_replies: external_exports3.boolean().optional().default(true).describe("Include top replies to the post from other users (default: true)"),
+      include_replies: external_exports3.boolean().optional().default(true).describe("Include top community replies to the post (default: true)"),
+      max_replies: external_exports3.number().optional().default(20).describe("Maximum number of community replies to include (default: 20, max: 100)"),
       include_media: external_exports3.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in the conversation (up to 8 images)."),
       refresh: external_exports3.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache.")
     },
     READ_ONLY,
-    async ({ url: url2, include_replies, include_media, refresh }) => {
+    async ({ url: url2, include_replies, max_replies, include_media, refresh }) => {
       const parsed = parseTweetUrl(url2);
       if (!parsed) {
         return {
@@ -36425,32 +36428,96 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           };
         }
         const parts = [];
-        const thread = data.thread && data.thread.length > 0 ? data.thread : [data.status];
-        const authorName = data.author?.screen_name || data.status.author.screen_name;
-        parts.push(`# Conversation Thread by @${authorName} (${thread.length} post(s))`);
+        const authorScreenName = (data.author?.screen_name || data.status.author.screen_name).toLowerCase();
+        const authorPosts = [];
+        const seenAuthorIds = /* @__PURE__ */ new Set();
+        const baseThread = data.thread && data.thread.length > 0 ? data.thread : [data.status];
+        for (const t of baseThread) {
+          if (!seenAuthorIds.has(t.id)) {
+            authorPosts.push(t);
+            seenAuthorIds.add(t.id);
+          }
+        }
+        const rawReplies = data.replies || [];
+        const communityReplies = [];
+        for (const r of rawReplies) {
+          const isAuthor = r.author?.screen_name?.toLowerCase() === authorScreenName;
+          const isThreadContinuation = isAuthor && (r.replying_to_status === data.status.id || r.replying_to_status && seenAuthorIds.has(r.replying_to_status) || r.replying_to?.toLowerCase() === authorScreenName || !r.replying_to);
+          if (isThreadContinuation) {
+            if (!seenAuthorIds.has(r.id)) {
+              authorPosts.push(r);
+              seenAuthorIds.add(r.id);
+            }
+          } else {
+            communityReplies.push(r);
+          }
+        }
+        authorPosts.sort((a, b) => {
+          const diff = BigInt(a.id) - BigInt(b.id);
+          return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+        });
+        const tweetLabelMap = /* @__PURE__ */ new Map();
+        tweetLabelMap.set(data.status.id, "original post");
+        for (let i = 0; i < authorPosts.length; i++) {
+          if (authorPosts[i].id !== data.status.id) {
+            tweetLabelMap.set(authorPosts[i].id, `thread post #${i + 1}`);
+          }
+        }
+        parts.push(`# Conversation Thread by @${data.author?.screen_name || data.status.author.screen_name} (${authorPosts.length} post(s))`);
         parts.push(`*Original URL: ${data.status.url}*`);
         parts.push("");
         parts.push("---");
         parts.push("");
-        for (let i = 0; i < thread.length; i++) {
-          parts.push(formatTweet(thread[i], thread.length > 1 ? i : void 0));
+        for (let i = 0; i < authorPosts.length; i++) {
+          parts.push(formatTweet(authorPosts[i], authorPosts.length > 1 ? i : void 0));
           parts.push("");
           parts.push("---");
           parts.push("");
         }
-        if (include_replies && data.replies && data.replies.length > 0) {
-          parts.push(`## Top Replies (${data.replies.length})`);
+        if (include_replies && communityReplies.length > 0) {
+          const safeMaxReplies = Math.min(Math.max(1, max_replies), 100);
+          const displayedReplies = communityReplies.slice(0, safeMaxReplies);
+          parts.push(`## Top Replies (${communityReplies.length})`);
           parts.push("");
-          for (let i = 0; i < data.replies.length; i++) {
-            const r = data.replies[i];
+          for (let i = 0; i < displayedReplies.length; i++) {
+            const r = displayedReplies[i];
+            tweetLabelMap.set(r.id, `Reply #${i + 1}`);
+            const isAuthorReply = r.author?.screen_name?.toLowerCase() === authorScreenName;
+            const authorBadge = isAuthorReply ? " **[Author]**" : "";
+            let parentRef = "";
+            if (r.replying_to_status) {
+              const parentLabel = tweetLabelMap.get(r.replying_to_status);
+              if (parentLabel) {
+                parentRef = `*In reply to ${parentLabel}* \xB7 `;
+              } else if (r.replying_to) {
+                parentRef = `*In reply to @${r.replying_to}* \xB7 `;
+              }
+            }
             const stats = [
               `${formatNumber(r.likes)} likes`,
               `${formatNumber(r.retweets ?? r.reposts ?? 0)} retweets`
             ].join(" \xB7 ");
-            parts.push(`### Reply #${i + 1} by @${r.author.screen_name} (${r.author.name})`);
+            parts.push(`### Reply #${i + 1} by @${r.author.screen_name} (${r.author.name})${authorBadge}`);
             parts.push(r.text);
-            parts.push(`*${stats} \xB7 ${r.created_at}*`);
+            parts.push("");
+            const mediaLinks = [];
+            if (r.media?.photos?.length) {
+              r.media.photos.forEach((p, idx) => mediaLinks.push(`[Photo ${idx + 1}](${p.url})`));
+            }
+            if (r.media?.videos?.length) {
+              r.media.videos.forEach((v, idx) => mediaLinks.push(`[Video ${idx + 1}](${v.url || v.thumbnail_url})`));
+            }
+            if (mediaLinks.length > 0) {
+              parts.push(`**Media:** ${mediaLinks.join(", ")}`);
+              parts.push("");
+            }
+            parts.push(`*${parentRef}${stats} \xB7 ${r.created_at}*`);
             parts.push(`*URL: ${r.url}*`);
+            parts.push("");
+          }
+          if (communityReplies.length > displayedReplies.length) {
+            const remaining = communityReplies.length - displayedReplies.length;
+            parts.push(`*... and ${remaining} more replies (use max_replies=${communityReplies.length} to retrieve all).*`);
             parts.push("");
           }
         }
@@ -36459,9 +36526,9 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           { type: "text", text: parts.join("\n") }
         ];
         if (include_media) {
-          const allTweets = [...thread];
-          if (include_replies && data.replies) {
-            allTweets.push(...data.replies);
+          const allTweets = [...authorPosts];
+          if (include_replies && communityReplies.length > 0) {
+            allTweets.push(...communityReplies);
           }
           const images = await fetchImagesForTweets(allTweets, 8);
           content.push(...images);

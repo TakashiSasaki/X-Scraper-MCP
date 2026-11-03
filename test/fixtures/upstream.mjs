@@ -34,12 +34,23 @@ globalThis.fetch = async (input) => {
       replies: [
         {
           id: "99",
-          text: "great reply",
+          text: "author follow up",
           author: feed.user,
           likes: 5,
           retweets: 1,
           created_at: "2026-11-02",
           url: "https://x.com/alice/status/99"
+        },
+        {
+          id: "100",
+          text: "great reply from bob",
+          author: { id: "2", screen_name: "bob", name: "Bob", description: "Bob profile", joined: "2021", followers: 5, following: 2, tweets: 1, likes: 1, protected: false, url: "https://x.com/bob" },
+          replying_to: "alice",
+          replying_to_status: convId,
+          likes: 3,
+          retweets: 0,
+          created_at: "2026-11-02",
+          url: "https://x.com/bob/status/100"
         }
       ],
       author: status.author
