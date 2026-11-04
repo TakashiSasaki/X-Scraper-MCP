@@ -76,6 +76,9 @@ test("conversation and timeline responses populate the tweet cache", async (t) =
           { id: "100", text: "conv root", author: { name: "Alice", screen_name: "alice" } },
           { id: "101", text: "conv child", author: { name: "Alice", screen_name: "alice" } },
         ],
+        replies: [
+          { id: "102", text: "conv reply", author: { name: "Bob", screen_name: "bob" } },
+        ],
       });
     }
     if (String(url).includes("/statuses")) {
@@ -94,7 +97,7 @@ test("conversation and timeline responses populate the tweet cache", async (t) =
   await client.fetchConversation("100");
   assert.equal(calls.length, 1);
 
-  // Subsequent fetchTweet on 100 and 101 should hit cache without upstream requests
+  // Subsequent fetchTweet on 100, 101, and 102 should hit cache without upstream requests
   const t100 = await client.fetchTweet("alice", "100");
   assert.equal(t100.cache.cached, true);
   assert.equal(t100.tweet?.text, "conv root");
@@ -102,6 +105,10 @@ test("conversation and timeline responses populate the tweet cache", async (t) =
   const t101 = await client.fetchTweet("alice", "101");
   assert.equal(t101.cache.cached, true);
   assert.equal(t101.tweet?.text, "conv child");
+
+  const t102 = await client.fetchTweet("bob", "102");
+  assert.equal(t102.cache.cached, true);
+  assert.equal(t102.tweet?.text, "conv reply");
   assert.equal(calls.length, 1);
 
   // Fetch timeline

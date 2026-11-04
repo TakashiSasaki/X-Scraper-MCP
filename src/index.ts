@@ -16,7 +16,7 @@ import { performance } from "node:perf_hooks";
 import { attachResponseCapture, describeMessage, getClientIp, readJsonBody, scanResponses } from "./callLog.js";
 import { serverVersion } from "./version.js";
 import { readCacheStatistics } from "./cacheStats.js";
-import type { FxTweetAuthor, FxTweet, FxArticle, FxArticleEntity } from "./types.js";
+import type { FxTweetAuthor, FxTweet, FxArticle, FxArticleEntity, FxConversationResponse } from "./types.js";
 
 const VERSION = serverVersion();
 if (process.argv.includes("--version") || process.argv.includes("-v")) {
@@ -154,6 +154,60 @@ function getReplyingTo(tweet: any): { screenName: string | null; statusId: strin
   }
   return { screenName, statusId };
 }
+
+/**
+ * Deterministically separate an unrolled author's thread from community replies
+ * across status, thread, and replies arrays returned by FxTwitter /2/conversation/:id.
+ */
+function partitionConversation(data: FxConversationResponse): {
+  authorPosts: FxTweet[];
+  communityReplies: FxTweet[];
+  authorScreenName: string;
+} {
+  const authorScreenName = (data.author?.screen_name || data.status?.author.screen_name || "").toLowerCase();
+  const authorPosts: FxTweet[] = [];
+  const seenAuthorIds = new Set<string>();
+
+  const baseThread = data.thread && data.thread.length > 0 ? data.thread : (data.status ? [data.status] : []);
+  for (const t of baseThread) {
+    if (!seenAuthorIds.has(t.id)) {
+      authorPosts.push(t);
+      seenAuthorIds.add(t.id);
+    }
+  }
+
+  const rawReplies = data.replies || [];
+  const communityReplies: FxTweet[] = [];
+
+  for (const r of rawReplies) {
+    const isAuthor = r.author?.screen_name?.toLowerCase() === authorScreenName;
+    const replyInfo = getReplyingTo(r);
+    const isThreadContinuation =
+      isAuthor &&
+      ((data.status && replyInfo.statusId === data.status.id) ||
+        (replyInfo.statusId && seenAuthorIds.has(replyInfo.statusId)) ||
+        replyInfo.screenName?.toLowerCase() === authorScreenName ||
+        !replyInfo.screenName);
+
+    if (isThreadContinuation) {
+      if (!seenAuthorIds.has(r.id)) {
+        authorPosts.push(r);
+        seenAuthorIds.add(r.id);
+      }
+    } else {
+      communityReplies.push(r);
+    }
+  }
+
+  // Chronologically order author posts
+  authorPosts.sort((a, b) => {
+    const diff = BigInt(a.id) - BigInt(b.id);
+    return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+  });
+
+  return { authorPosts, communityReplies, authorScreenName };
+}
+
 
 /**
  * Extract username from various X/Twitter profile URL formats.
@@ -453,7 +507,37 @@ function formatTweet(tweet: FxTweet, index?: number): string {
   // Quote tweet
   if (tweet.quote) {
     parts.push("**Quoted tweet:**");
-    parts.push(`> @${tweet.quote.author.screen_name}: ${tweet.quote.text}`);
+    const quoteAuthor = tweet.quote.author
+      ? `@${tweet.quote.author.screen_name} (${tweet.quote.author.name})`
+      : "Unknown author";
+    parts.push(`> ${quoteAuthor}:`);
+    for (const qLine of tweet.quote.text.split("\n")) {
+      parts.push(`> ${qLine}`);
+    }
+    const quoteUrl = tweet.quote.url || (tweet.quote.author && tweet.quote.id ? `https://x.com/${tweet.quote.author.screen_name}/status/${tweet.quote.id}` : undefined);
+    const quoteMeta: string[] = [];
+    if (quoteUrl) quoteMeta.push(`[Post URL](${quoteUrl})`);
+    if (tweet.quote.id) quoteMeta.push(`ID: \`${tweet.quote.id}\``);
+    if (tweet.quote.created_at) quoteMeta.push(tweet.quote.created_at);
+    if (quoteMeta.length > 0) {
+      parts.push(`> *${quoteMeta.join(" · ")}*`);
+    }
+    if (tweet.quote.media) {
+      const qMedia: string[] = [];
+      if (tweet.quote.media.photos?.length) {
+        tweet.quote.media.photos.forEach((p, i) => {
+          qMedia.push(`[Photo ${i + 1}](${p.url}) (${p.width}x${p.height})`);
+        });
+      }
+      if (tweet.quote.media.videos?.length) {
+        tweet.quote.media.videos.forEach((v, i) => {
+          qMedia.push(`[Video ${i + 1}](${v.url || v.thumbnail_url})`);
+        });
+      }
+      if (qMedia.length > 0) {
+        parts.push(`> **Media:** ${qMedia.join(", ")}`);
+      }
+    }
     parts.push("");
   }
 
@@ -552,7 +636,7 @@ server.tool(
         | { type: "text"; text: string }
         | { type: "image"; data: string; mimeType: string }
       > = [
-        { type: "text" as const, text: formatTweet(data.tweet) + formatCacheInfo(data.cache) },
+        { type: "text" as const, text: formatTweet(data.tweet) + formatCacheInfo(data.cache, data.tweet.created_timestamp) },
       ];
 
       if (include_media) {
@@ -576,13 +660,12 @@ server.tool(
   "read_thread",
   `Unroll an X/Twitter thread into readable markdown.
 
-USAGE MODES:
-1. Single URL (any tweet in the thread) — walks up to the root, then tries to discover children via syndication timeline.
-2. Multiple URLs — provide several tweet URLs from the thread (comma or newline separated). All will be fetched, deduped, and ordered chronologically. Best results when you include the LAST tweet URL.
+Accepts any tweet URL or ID in the thread (first tweet, intermediate tweet, or last tweet).
+Automatically walks upward to find ancestors and downward via the conversation tree to discover the author's self-replies.
+Multiple URLs (comma or newline separated) can also be supplied.
 
-Post data is saved without expiry; set refresh=true for current data. Thread child discovery is always requested live.
-
-TIP: If you have the first tweet of a thread and it says "1/↓", try providing the URL of the LAST tweet in the thread for best results (the tool walks upward perfectly). You can also provide multiple URLs.`,
+Post data is saved without expiry; set refresh=true for current data.
+Use include_media=true to return inline image blocks for photos and video thumbnails across the unrolled thread.`,
   {
     urls: z.string().describe(
       "One or more X/Twitter URLs or tweet IDs, separated by commas or newlines. " +
@@ -637,13 +720,14 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
       for (const tweet of Array.from(fetchedTweets.values())) {
         let current = tweet;
         let safety = 0;
-        while (current.replying_to_status && safety < max_tweets) {
+        let currentReply = getReplyingTo(current);
+        while (currentReply.statusId && safety < max_tweets) {
           safety++;
-          if (fetchedTweets.has(current.replying_to_status)) break; // already have it
+          if (fetchedTweets.has(currentReply.statusId)) break; // already have it
           try {
             const parentData = await fetchTweet(
-              getReplyingTo(current).screenName || authorScreenName,
-              current.replying_to_status,
+              currentReply.screenName || authorScreenName,
+              currentReply.statusId,
               refresh,
             );
             if (parentData.code !== 200 || !parentData.tweet) break;
@@ -652,6 +736,7 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
             const parent = { ...parentData.tweet, cache: parentData.cache };
             fetchedTweets.set(parent.id, parent);
             current = parent;
+            currentReply = getReplyingTo(current);
           } catch {
             break;
           }
@@ -666,11 +751,12 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
       });
       const rootTweet = allTweetsSorted[0];
 
-      // Try v2 conversation endpoint first (reliably unrolls author's thread downwards)
+      // Try v2 conversation endpoint first (reliably unrolls author's thread downwards including self-replies)
       try {
         const conv = await api.fetchConversation(rootTweet.id, refresh);
-        if (conv.code === 200 && conv.thread?.length) {
-          for (const item of conv.thread) {
+        if (conv.code === 200) {
+          const { authorPosts } = partitionConversation(conv);
+          for (const item of authorPosts) {
             if (!fetchedTweets.has(item.id)) {
               fetchedTweets.set(item.id, { ...item, cache: conv.cache });
             }
@@ -717,7 +803,7 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
         const hint = tweet.replying_to_status
           ? ""
           : tweet.replies > 0
-          ? `\n\n💡 **Tip:** This looks like the first tweet of a thread (${tweet.replies} replies). To unroll the full thread, provide the URL of the **last** tweet in the thread, or multiple tweet URLs from the thread.`
+          ? `\n\n💡 **Tip:** This post has ${tweet.replies} replies. To view top community replies as well, use read_conversation.`
           : "";
         const singleContent: Array<
           | { type: "text"; text: string }
@@ -742,7 +828,7 @@ TIP: If you have the first tweet of a thread and it says "1/↓", try providing 
       parts.push("");
 
       for (let i = 0; i < threadTweets.length; i++) {
-        parts.push(formatTweet(threadTweets[i], i) + formatCacheInfo(threadTweets[i].cache));
+        parts.push(formatTweet(threadTweets[i], i) + formatCacheInfo(threadTweets[i].cache, threadTweets[i].created_timestamp));
         parts.push("");
         parts.push("---");
         parts.push("");
@@ -860,7 +946,7 @@ server.tool(
         parts.push("---");
         parts.push("");
       }
-      parts.push(formatCacheInfo(data.cache));
+      parts.push(formatCacheInfo(data.cache, data.results[0]?.created_timestamp));
       const content: Array<
         | { type: "text"; text: string }
         | { type: "image"; data: string; mimeType: string }
@@ -885,7 +971,7 @@ server.tool(
 
 server.tool(
   "read_conversation",
-  "Fetch an unrolled conversation thread and its top replies from an X/Twitter post. Accepts any tweet URL or ID. Automatically partitions the author's unrolled thread from community replies with visible parent-reply relationships.",
+  "Fetch an unrolled conversation thread and its top replies from an X/Twitter post. Accepts any tweet URL or ID. Automatically partitions the author's unrolled thread from community replies with visible parent-reply relationships. Set include_media=true to inspect all thread and reply images directly.",
   {
     url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
     include_replies: z.boolean().optional().default(true).describe("Include top community replies to the post (default: true)"),
@@ -911,48 +997,8 @@ server.tool(
         };
       }
       const parts: string[] = [];
-      const authorScreenName = (data.author?.screen_name || data.status.author.screen_name).toLowerCase();
-
       // 1. Separate author's unrolled thread from third-party community replies
-      const authorPosts: FxTweet[] = [];
-      const seenAuthorIds = new Set<string>();
-
-      const baseThread = data.thread && data.thread.length > 0 ? data.thread : [data.status];
-      for (const t of baseThread) {
-        if (!seenAuthorIds.has(t.id)) {
-          authorPosts.push(t);
-          seenAuthorIds.add(t.id);
-        }
-      }
-
-      const rawReplies = data.replies || [];
-      const communityReplies: FxTweet[] = [];
-
-      for (const r of rawReplies) {
-        const isAuthor = r.author?.screen_name?.toLowerCase() === authorScreenName;
-        const replyInfo = getReplyingTo(r);
-        const isThreadContinuation =
-          isAuthor &&
-          (replyInfo.statusId === data.status.id ||
-            (replyInfo.statusId && seenAuthorIds.has(replyInfo.statusId)) ||
-            replyInfo.screenName?.toLowerCase() === authorScreenName ||
-            !replyInfo.screenName);
-
-        if (isThreadContinuation) {
-          if (!seenAuthorIds.has(r.id)) {
-            authorPosts.push(r);
-            seenAuthorIds.add(r.id);
-          }
-        } else {
-          communityReplies.push(r);
-        }
-      }
-
-      // Chronologically order author posts
-      authorPosts.sort((a, b) => {
-        const diff = BigInt(a.id) - BigInt(b.id);
-        return diff < 0n ? -1 : diff > 0n ? 1 : 0;
-      });
+      const { authorPosts, communityReplies, authorScreenName } = partitionConversation(data);
 
       // Build label map for tree referencing
       const tweetLabelMap = new Map<string, string>();
@@ -1121,7 +1167,9 @@ Useful for archiving tweet media or feeding images directly into multimodal LLMs
 
 When output_dir is omitted, media files are not saved to disk; direct URLs and inline image blocks are returned.
 When output_dir is provided, files are saved using the naming convention: {tweet_id}_{index}.{ext}
-Example: 1234567890_0.jpg, 1234567890_1.mp4`,
+Example: 1234567890_0.jpg, 1234567890_1.mp4
+
+Set include_thread=true to download or inspect media across all tweets in the thread in one operation.`,
   {
     url: z.string().describe("X/Twitter URL or tweet ID"),
     output_dir: z
@@ -1149,9 +1197,16 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
       .describe(
         "If true (default), returns inline image blocks for photos so multimodal models can view them directly."
       ),
+    include_thread: z
+      .boolean()
+      .optional()
+      .default(false)
+      .describe(
+        "If true, collect and download/retrieve media across all posts in the conversation thread."
+      ),
   },
   READ_ONLY,
-  async ({ url, output_dir, media_type, refresh, inline_images }) => {
+  async ({ url, output_dir, media_type, refresh, inline_images, include_thread }) => {
     const parsed = parseTweetUrl(url);
     if (!parsed) {
       return {
@@ -1169,10 +1224,28 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
         };
       }
 
-      const tweet = data.tweet;
-      if (!tweet.media) {
+      let tweetsToProcess: FxTweet[] = [data.tweet];
+      if (include_thread) {
+        try {
+          const conv = await api.fetchConversation(parsed.tweetId, refresh);
+          if (conv.code === 200) {
+            const { authorPosts } = partitionConversation(conv);
+            if (authorPosts.length > 0) {
+              tweetsToProcess = authorPosts;
+            }
+          }
+        } catch {
+          // fallback to single tweet
+        }
+      }
+
+      const hasAnyMedia = tweetsToProcess.some((t) => t.media?.photos?.length || t.media?.videos?.length);
+      if (!hasAnyMedia) {
+        const targetLabel = include_thread && tweetsToProcess.length > 1
+          ? `thread of tweet ${data.tweet.id} (${tweetsToProcess.length} posts)`
+          : `tweet ${data.tweet.id}`;
         return {
-          content: [{ type: "text" as const, text: `No media found in tweet ${tweet.id}` }],
+          content: [{ type: "text" as const, text: `No media found in ${targetLabel}` }],
         };
       }
 
@@ -1182,35 +1255,46 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
       }
 
       interface MediaItem {
+        tweetId: string;
+        authorScreenName: string;
         type: "photo" | "video";
         sourceUrl: string;
         width: number;
         height: number;
         thumbnailUrl?: string;
+        itemIndex: number;
       }
 
       const items: MediaItem[] = [];
 
-      if (media_type !== "videos" && tweet.media.photos?.length) {
-        for (const photo of tweet.media.photos) {
-          items.push({
-            type: "photo",
-            sourceUrl: photo.url,
-            width: photo.width,
-            height: photo.height,
-          });
+      for (const t of tweetsToProcess) {
+        let itemIdx = 0;
+        if (media_type !== "videos" && t.media?.photos?.length) {
+          for (const photo of t.media.photos) {
+            items.push({
+              tweetId: t.id,
+              authorScreenName: t.author?.screen_name || data.tweet.author.screen_name,
+              type: "photo",
+              sourceUrl: photo.url,
+              width: photo.width,
+              height: photo.height,
+              itemIndex: itemIdx++,
+            });
+          }
         }
-      }
-
-      if (media_type !== "images" && tweet.media.videos?.length) {
-        for (const video of tweet.media.videos) {
-          items.push({
-            type: "video",
-            sourceUrl: video.url,
-            width: video.width,
-            height: video.height,
-            thumbnailUrl: video.thumbnail_url,
-          });
+        if (media_type !== "images" && t.media?.videos?.length) {
+          for (const video of t.media.videos) {
+            items.push({
+              tweetId: t.id,
+              authorScreenName: t.author?.screen_name || data.tweet.author.screen_name,
+              type: "video",
+              sourceUrl: video.url,
+              width: video.width,
+              height: video.height,
+              thumbnailUrl: video.thumbnail_url,
+              itemIndex: itemIdx++,
+            });
+          }
         }
       }
 
@@ -1218,12 +1302,14 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
         return {
           content: [{
             type: "text" as const,
-            text: `No ${media_type === "all" ? "" : media_type + " "}media found in tweet ${tweet.id}`,
+            text: `No ${media_type === "all" ? "" : media_type + " "}media found in ${include_thread && tweetsToProcess.length > 1 ? "thread" : `tweet ${data.tweet.id}`}`,
           }],
         };
       }
 
       interface ProcessedItem {
+        tweetId: string;
+        authorScreenName: string;
         type: "photo" | "video";
         sourceUrl: string;
         width: number;
@@ -1254,6 +1340,8 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
                 width: item.width,
                 height: item.height,
                 thumbnailUrl: item.thumbnailUrl,
+              tweetId: item.tweetId,
+              authorScreenName: item.authorScreenName,
               });
               continue;
             }
@@ -1276,7 +1364,7 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
               else ext = item.type === "photo" ? ".jpg" : ".mp4";
             }
 
-            const filename = `${tweet.id}_${idx}${ext}`;
+            const filename = `${item.tweetId}_${item.itemIndex}${ext}`;
             filepath = join(output_dir, filename);
             await writeFile(filepath, buffer);
           }
@@ -1300,6 +1388,8 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
           }
 
           processed.push({
+            tweetId: item.tweetId,
+            authorScreenName: item.authorScreenName,
             type: item.type,
             sourceUrl: item.sourceUrl,
             width: item.width,
@@ -1317,14 +1407,21 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
             width: item.width,
             height: item.height,
             thumbnailUrl: item.thumbnailUrl,
+          tweetId: item.tweetId,
+          authorScreenName: item.authorScreenName,
           });
         }
       }
 
       // Format output
       const lines: string[] = [];
-      lines.push(`## Media from Tweet ${tweet.id}`);
-      lines.push(`**Author:** @${tweet.author.screen_name}`);
+      if (include_thread && tweetsToProcess.length > 1) {
+        lines.push(`## Media from Thread (${tweetsToProcess.length} tweets)`);
+        lines.push(`**Author:** @${data.tweet.author.screen_name}`);
+      } else {
+        lines.push(`## Media from Tweet ${data.tweet.id}`);
+        lines.push(`**Author:** @${data.tweet.author.screen_name}`);
+      }
       lines.push("");
 
       if (output_dir) {
@@ -1337,7 +1434,8 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4`,
         const sizeStr = p.size != null
           ? (p.size >= 1_000_000 ? ` · ${(p.size / 1_000_000).toFixed(1)}MB` : ` · ${(p.size / 1_000).toFixed(0)}KB`)
           : "";
-        lines.push(`- **${p.type.toUpperCase()} #${idx + 1}** (${p.width}×${p.height}${sizeStr})`);
+        const tweetContext = include_thread && tweetsToProcess.length > 1 ? ` · *Tweet ${p.tweetId}*` : "";
+        lines.push(`- **${p.type.toUpperCase()} #${idx + 1}** (${p.width}×${p.height}${sizeStr})${tweetContext}`);
         lines.push(`  - Direct URL: ${p.sourceUrl}`);
         if (p.path) {
           lines.push(`  - Local Path: \`${p.path}\``);
@@ -1392,7 +1490,9 @@ Accepts:
 - A local file path (from download_media)
 
 When given a tweet URL or ID with multiple photos, use photo_index (0-based) or /photo/N in the URL to select which photo to analyze.
-Returns extracted text and OCR confidence. Best for text-heavy images like screenshots, code snippets, diagrams with labels, and charts.`,
+Returns extracted text and OCR confidence. Best for text-heavy images like screenshots, code snippets, and diagrams with horizontal labels.
+
+Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotated text), OCR may misread characters. By default (include_image=true), this tool also returns the image inline as an image block so multimodal LLMs can inspect the visual directly.`,
   {
     image: z
       .string()
@@ -1412,9 +1512,16 @@ Returns extracted text and OCR confidence. Best for text-heavy images like scree
       .describe(
         "Tesseract language code (default: eng). Examples: eng, fra, deu, spa, chi_sim, jpn"
       ),
+    include_image: z
+      .boolean()
+      .optional()
+      .default(true)
+      .describe(
+        "If true (default), returns the image as an inline image block alongside OCR text so multimodal models can inspect complex visuals directly."
+      ),
   },
   READ_ONLY,
-  async ({ image, photo_index, lang }) => {
+  async ({ image, photo_index, lang, include_image }) => {
     try {
       let imageInput: string | Buffer;
       let sourceInfo = "";
@@ -1522,15 +1629,31 @@ Returns extracted text and OCR confidence. Best for text-heavy images like scree
 
       const trimmedText = text.trim();
 
+      const resolveInlineImage = (buf: Buffer | string): InlineImageContent | null => {
+        if (!Buffer.isBuffer(buf)) return null;
+        let mimeType = "image/png";
+        if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xd8) mimeType = "image/jpeg";
+        else if (buf.length >= 4 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) mimeType = "image/png";
+        else if (buf.length >= 4 && buf.toString("ascii", 0, 4) === "RIFF") mimeType = "image/webp";
+        else if (buf.length >= 3 && buf.toString("ascii", 0, 3) === "GIF") mimeType = "image/gif";
+        return { type: "image", data: buf.toString("base64"), mimeType };
+      };
+
       if (!trimmedText) {
-        return {
-          content: [
-            {
-              type: "text" as const,
-              text: `No text detected in image (${sourceInfo}). Confidence: ${confidence}%`,
-            },
-          ],
-        };
+        const content: Array<
+          | { type: "text"; text: string }
+          | { type: "image"; data: string; mimeType: string }
+        > = [
+          {
+            type: "text" as const,
+            text: `No text detected in image (${sourceInfo}). Confidence: ${confidence}%`,
+          },
+        ];
+        if (include_image) {
+          const img = resolveInlineImage(imageInput);
+          if (img) content.push(img);
+        }
+        return { content };
       }
 
       const lines: string[] = [];

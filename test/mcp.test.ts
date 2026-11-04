@@ -61,11 +61,12 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.match(await call("read_user", { user: "https://x.com/alice" }), /saved response/);
     assert.equal(apiRequests().length, 2);
 
-    assert.match(await call("read_thread", { urls: "https://x.com/alice/status/11" }), /2 tweets/);
+    assert.match(await call("read_thread", { urls: "https://x.com/alice/status/11" }), /3 tweets/);
     assert.equal(apiRequests().length, 4); // child and conversation fetched
     const before = requests().length;
     const storedThread = await call("read_thread", { urls: "https://x.com/alice/status/10" });
-    assert.equal((storedThread.match(/saved response/g) || []).length, 2);
+    assert.match(storedThread, /3 tweets/);
+    assert.equal((storedThread.match(/saved response/g) || []).length, 3);
     assert.equal(apiRequests().length, 4);
     assert.equal(requests().length, before + 1); // child discovery remains live
     await call("read_thread", { urls: "11", refresh: true });
@@ -85,6 +86,20 @@ for (const artifact of ["index.js", "index.cjs"]) {
         videos: [
           { url: "https://video.twimg.com/video1.mp4", thumbnail_url: "https://pbs.twimg.com/media/thumb1.jpg", width: 1920, height: 1080, type: "video" },
         ],
+      },
+    };
+    feed.tweets["13"] = {
+      ...post("13", null),
+      text: "quoting rikiya",
+      quote: {
+        id: "2117313742891327994",
+        url: "https://x.com/rikiyatakehi/status/2117313742891327994",
+        text: "original quote text",
+        author: { id: "9", screen_name: "rikiyatakehi", name: "Rikiya Takehi" },
+        created_at: "2026-11-03",
+        media: {
+          photos: [{ url: "https://pbs.twimg.com/media/quote_photo.png", width: 100, height: 100 }],
+        },
       },
     };
     writeFileSync(feedPath, JSON.stringify(feed));
@@ -116,6 +131,18 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert(existsSync(join(outDir, "12_1.jpg")));
     assert(existsSync(join(outDir, "12_2.mp4")));
 
+    // Quoted tweet formatted output test
+    const quoteOutput = await call("read_tweet", { url: "13" });
+    assert.match(quoteOutput, /Quoted tweet:/);
+    assert.match(quoteOutput, /https:\/\/x\.com\/rikiyatakehi\/status\/2117313742891327994/);
+    assert.match(quoteOutput, /ID: `2117313742891327994`/);
+    assert.match(quoteOutput, /quote_photo\.png/);
+
+    // download_media with include_thread
+    const resDlThread = await client.callTool({ name: "download_media", arguments: { url: "10", include_thread: true } });
+    assert.equal(Boolean(resDlThread.isError), false);
+    assert.match((resDlThread.content[0] as any).text, /No media found/);
+
     // analyze_media tests: validation, tweet parsing, and error paths
     const resOcrNoPhotos = await client.callTool({ name: "analyze_media", arguments: { image: "https://x.com/alice/status/10" } });
     assert.equal(resOcrNoPhotos.isError, true);
@@ -128,6 +155,13 @@ for (const artifact of ["index.js", "index.cjs"]) {
     const resOcrBadFile = await client.callTool({ name: "analyze_media", arguments: { image: join(dir, "missing.jpg") } });
     assert.equal(resOcrBadFile.isError, true);
     assert.match((resOcrBadFile.content[0] as any).text, /Could not read file/);
+
+    // analyze_media with valid photo returns inline image block
+    const resOcrValid = await client.callTool({ name: "analyze_media", arguments: { image: "12", photo_index: 0 } });
+    assert.equal(resOcrValid.content.length, 2);
+    assert.equal(resOcrValid.content[0].type, "text");
+    assert.equal(resOcrValid.content[1].type, "image");
+    assert.equal((resOcrValid.content[1] as any).mimeType, "image/png");
     // New tools: read_user_timeline, read_conversation, read_trends
     const resTimeline = await client.callTool({ name: "read_user_timeline", arguments: { user: "alice", count: 5 } });
     assert.match((resTimeline.content[0] as any).text, /Timeline for @alice/);
@@ -152,19 +186,19 @@ for (const artifact of ["index.js", "index.cjs"]) {
     await call("read_tweet", { url: "invalid" }, true);
     await call("read_tweet", { url: "404" }, true);
     await call("read_tweet", { url: "404" }, true);
-    assert.equal(apiRequests().length, 13); // error responses weren't saved
+    assert.equal(apiRequests().length, 14); // error responses weren't saved
 
     await client.close();
     client = await open();
     assert.match(await call("read_tweet", { url: "10" }), /saved response/);
     assert.match(await call("read_user", { user: "alice" }), /saved response/);
-    assert.equal(apiRequests().length, 13);
+    assert.equal(apiRequests().length, 14);
     feed.tweets["10"].text = "updated post";
     writeFileSync(feedPath, JSON.stringify(feed));
     assert.doesNotMatch(await call("read_tweet", { url: "10" }), /updated post/);
     assert.match(await call("read_tweet", { url: "10", refresh: true }), /updated post/);
     assert.match(await call("read_tweet", { url: "10" }), /updated post/);
-    assert.equal(apiRequests().length, 14);
+    assert.equal(apiRequests().length, 15);
   });
 }
 

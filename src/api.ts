@@ -94,6 +94,13 @@ export class FxTwitterClient {
               }
             }
           }
+          if (Array.isArray(conv.replies)) {
+            for (const item of conv.replies) {
+              if (isRecord(item) && typeof item.id === "string") {
+                this.cache.set("tweet", item.id, { code: 200, message: "OK", tweet: item });
+              }
+            }
+          }
         }
         return conv;
       },

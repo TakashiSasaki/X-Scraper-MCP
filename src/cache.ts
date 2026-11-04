@@ -132,6 +132,16 @@ export class SqliteCache {
   }
 }
 
-export function formatCacheInfo(info: CacheInfo): string {
-  return `\n\n*Data fetched: ${new Date(info.fetchedAt).toISOString()} (${info.cached ? "saved response" : "upstream response"}). Saved data has no expiry; use refresh=true to fetch again.*`;
+export function formatCacheInfo(info: CacheInfo, createdTimestamp?: number): string {
+  let extra = "";
+  if (info.cached && typeof createdTimestamp === "number" && createdTimestamp > 0) {
+    const createdMs = createdTimestamp > 1e11 ? createdTimestamp : createdTimestamp * 1000;
+    const ageSincePost = info.fetchedAt - createdMs;
+    const cacheAge = Date.now() - info.fetchedAt;
+    // If fetched within 48 hours of posting and cached more than 15 minutes ago
+    if (ageSincePost >= 0 && ageSincePost < 48 * 3600 * 1000 && cacheAge > 15 * 60 * 1000) {
+      extra = "\n💡 *Tip: This post was saved within 48 hours of publication. If the author added follow-up tweets or replies, use refresh=true to retrieve recent updates.*";
+    }
+  }
+  return `\n\n*Data fetched: ${new Date(info.fetchedAt).toISOString()} (${info.cached ? "saved response" : "upstream response"}). Saved data has no expiry; use refresh=true to fetch again.*${extra}`;
 }
