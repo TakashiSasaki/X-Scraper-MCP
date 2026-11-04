@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-labelledby="x-scraper-mcp-title x-scraper-mcp-desc">
+<!-- Copyright (c) 2026 佐々木隆志 (Takashi Sasaki) <takashi316@gmail.com> (https://x.com/TakashiSasaki) -->
+<title id="x-scraper-mcp-title">X-Scraper MCP</title>
+<desc id="x-scraper-mcp-desc">投稿の流れをほどき、読みやすいスレッドへ。</desc>
+<defs>
+  <linearGradient id="x-scraper-mcp-bg" x1="0" y1="0" x2="1" y2="1">
+    <stop stop-color="#465A6E"/><stop offset="1" stop-color="#233348"/>
+  </linearGradient>
+  <radialGradient id="x-scraper-mcp-light" cx=".2" cy="0" r="1">
+    <stop stop-color="#C2DEEF" stop-opacity=".14"/><stop offset="1" stop-color="#C2DEEF" stop-opacity="0"/>
+  </radialGradient>
+</defs>
+<rect width="256" height="256" rx="59" fill="url(#x-scraper-mcp-bg)"/>
+<rect width="256" height="256" rx="59" fill="url(#x-scraper-mcp-light)"/>
+<rect x="1" y="1" width="254" height="254" rx="58" fill="none" stroke="#FFFFFF" stroke-opacity=".12" stroke-width="2"/>
+<path d="M64 60H89L166 157H141Z" fill="#F6FAFF"/><path d="M145 60H168L130 108L118 93Z" fill="#C2DEEF"/><path d="M111 123L85 157H61L99 108Z" fill="#C2DEEF"/><path d="M72 183H125Q145 183 145 202" fill="none" stroke="#C2DEEF" stroke-width="14" stroke-linecap="round"/><path d="M174 116H196M174 150H196M174 184H196" fill="none" stroke="#F6FAFF" stroke-width="12" stroke-linecap="round"/>
+</svg>

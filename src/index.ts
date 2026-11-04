@@ -592,6 +592,7 @@ function createServer(): McpServer {
   const server = new McpServer({
     name: "x-scraper",
     version: VERSION,
+    icons: [{"src": "https://x-scraper.moukaeritai.work/icons/icon-512.png?v=ec42466d96d1", "mimeType": "image/png", "sizes": ["512x512"]}, {"src": "https://x-scraper.moukaeritai.work/favicon.svg?v=ec42466d96d1", "mimeType": "image/svg+xml", "sizes": ["any"]}],
   });
   registerTools(server);
   return server;
