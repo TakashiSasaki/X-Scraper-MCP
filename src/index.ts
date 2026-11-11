@@ -6,7 +6,7 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { createServer as createHttpServer } from "node:http";
 import { z } from "zod";
 import { mkdir, writeFile, readFile, access } from "node:fs/promises";
-import { join, extname, dirname } from "node:path";
+import { join, extname, dirname, basename } from "node:path";
 import { createRequire } from "node:module";
 import Tesseract from "tesseract.js";
 
@@ -46,14 +46,15 @@ process.on("exit", () => cache.close());
  * Supports: x.com, twitter.com, fxtwitter.com, vxtwitter.com, fixvx.com
  */
 function parseTweetUrl(input: string): { username: string; tweetId: string; photoIndex?: number } | null {
-  const trimmed = input.trim();
+  if (!input || typeof input !== "string") return null;
+  const trimmed = input.trim().replace(/^["'<(\[]+|["'>)\]]+$/g, "");
   // If it's just a numeric ID
   if (/^\d+$/.test(trimmed)) {
     return { username: "i", tweetId: trimmed };
   }
 
   const patterns = [
-    /(?:https?:\/\/)?(?:www\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixvx\.com)\/(\w+)\/status\/(\d+)/i,
+    /(?:https?:\/\/)?(?:(?:www|mobile|m)\.)?(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixvx\.com)\/(?:(?:i\/web|i)\/status|(\w+)\/status)\/(\d+)/i,
   ];
 
   for (const pattern of patterns) {
@@ -61,7 +62,7 @@ function parseTweetUrl(input: string): { username: string; tweetId: string; phot
     if (match) {
       const photoMatch = trimmed.match(/\/photo\/(\d+)/i);
       const photoIndex = photoMatch ? parseInt(photoMatch[1], 10) - 1 : undefined;
-      return { username: match[1], tweetId: match[2], photoIndex };
+      return { username: match[1] || "i", tweetId: match[2], photoIndex };
     }
   }
   return null;
@@ -213,15 +214,16 @@ function partitionConversation(data: FxConversationResponse): {
  * Extract username from various X/Twitter profile URL formats.
  */
 function parseUserUrl(input: string): string | null {
-  input = input.trim();
+  if (!input || typeof input !== "string") return null;
+  const trimmed = input.trim().replace(/^["'<(\[]+|["'>)\]]+$/g, "");
   // If it starts with @, strip it
-  if (input.startsWith("@")) return input.slice(1);
+  if (trimmed.startsWith("@")) return trimmed.slice(1);
 
   // If it's just a plain username (no slashes, no dots)
-  if (/^\w+$/.test(input.trim())) return input.trim();
+  if (/^\w+$/.test(trimmed)) return trimmed;
 
-  const match = input.match(
-    /(?:https?:\/\/)?(?:www\.)?(?:x\.com|twitter\.com|fxtwitter\.com)\/(\w+)\/?$/i
+  const match = trimmed.match(
+    /(?:https?:\/\/)?(?:(?:www|mobile|m)\.)?(?:x\.com|twitter\.com|fxtwitter\.com)\/(\w+)(?:[?#/].*)?$/i
   );
   return match ? match[1] : null;
 }
@@ -610,16 +612,26 @@ server.tool(
   "read_tweet",
   "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
   {
-    url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+    url: z.string().optional().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+    url_or_id: z.string().optional().describe("Alias for url (URL or tweet ID)"),
+    tweet_id: z.string().optional().describe("Alias for url (tweet ID or URL)"),
+    id: z.string().optional().describe("Alias for url (tweet ID)"),
     refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse the persistent cache without expiry."),
     include_media: z.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for tweet photos so multimodal models can view them directly."),
   },
   READ_ONLY,
-  async ({ url, refresh, include_media }) => {
-    const parsed = parseTweetUrl(url);
+  async ({ url, url_or_id, tweet_id, id, refresh, include_media }) => {
+    const targetUrl = url ?? url_or_id ?? tweet_id ?? id;
+    if (!targetUrl) {
+      return {
+        content: [{ type: "text" as const, text: "Please provide an X/Twitter post URL or tweet ID via 'url'." }],
+        isError: true,
+      };
+    }
+    const parsed = parseTweetUrl(targetUrl);
     if (!parsed) {
       return {
-        content: [{ type: "text" as const, text: `Could not parse tweet URL or ID: ${url}` }],
+        content: [{ type: "text" as const, text: `Could not parse tweet URL or ID: ${targetUrl}` }],
         isError: true,
       };
     }
@@ -668,10 +680,11 @@ Multiple URLs (comma or newline separated) can also be supplied.
 Post data is saved without expiry; set refresh=true for current data.
 Use include_media=true to return inline image blocks for photos and video thumbnails across the unrolled thread.`,
   {
-    urls: z.string().describe(
+    urls: z.string().optional().describe(
       "One or more X/Twitter URLs or tweet IDs, separated by commas or newlines. " +
       "E.g. 'https://x.com/user/status/111, https://x.com/user/status/222' or just a single URL."
     ),
+    url: z.string().optional().describe("Alias for urls (single URL or tweet ID)"),
     max_tweets: z
       .number()
       .optional()
@@ -681,11 +694,18 @@ Use include_media=true to return inline image blocks for photos and video thumbn
     refresh: z.boolean().optional().default(false).describe("Refetch every post in this thread instead of reusing saved post data."),
   },
   READ_ONLY,
-  async ({ urls, max_tweets, include_media, refresh }) => {
-    const parsedUrls = parseMultipleUrls(urls);
+  async ({ urls, url, max_tweets, include_media, refresh }) => {
+    const targetUrls = urls ?? url;
+    if (!targetUrls) {
+      return {
+        content: [{ type: "text" as const, text: "Please provide one or more tweet URLs or IDs via 'urls'." }],
+        isError: true,
+      };
+    }
+    const parsedUrls = parseMultipleUrls(targetUrls);
     if (parsedUrls.length === 0) {
       return {
-        content: [{ type: "text" as const, text: `Could not parse any tweet URLs from: ${urls}` }],
+        content: [{ type: "text" as const, text: `Could not parse any tweet URLs from: ${targetUrls}` }],
         isError: true,
       };
     }
@@ -871,21 +891,30 @@ server.tool(
   "read_user",
   "Fetch an X/Twitter user profile. Accepts a URL, @handle, or plain username. Profiles are saved without expiry; set refresh=true for current data.",
   {
-    user: z.string().describe("X/Twitter profile URL, @handle, or username"),
+    user: z.string().optional().describe("X/Twitter profile URL, @handle, or username"),
+    username: z.string().optional().describe("Alias for user (username or @handle)"),
+    handle: z.string().optional().describe("Alias for user (@handle or username)"),
     refresh: z.boolean().optional().default(false).describe("Fetch the current profile instead of the saved profile without expiry."),
   },
   READ_ONLY,
-  async ({ user, refresh }) => {
-    const username = parseUserUrl(user);
-    if (!username) {
+  async ({ user, username, handle, refresh }) => {
+    const targetUser = user ?? username ?? handle;
+    if (!targetUser) {
       return {
-        content: [{ type: "text" as const, text: `Could not parse username from: ${user}` }],
+        content: [{ type: "text" as const, text: "Please provide a user profile URL, handle, or username via 'user'." }],
+        isError: true,
+      };
+    }
+    const resolvedUsername = parseUserUrl(targetUser);
+    if (!resolvedUsername) {
+      return {
+        content: [{ type: "text" as const, text: `Could not parse username from: ${targetUser}` }],
         isError: true,
       };
     }
 
     try {
-      const data = await fetchUser(username, refresh);
+      const data = await fetchUser(resolvedUsername, refresh);
       if (data.code !== 200 || !data.user) {
         return {
           content: [{ type: "text" as const, text: `FxTwitter API error: ${data.message} (code ${data.code})` }],
@@ -910,36 +939,45 @@ server.tool(
   "read_user_timeline",
   "Fetch recent posts/statuses from an X/Twitter user timeline. Accepts @handle, plain username, or profile URL. Returns recent posts with timestamps, metrics, media URLs, and text.",
   {
-    user: z.string().describe("X/Twitter username, @handle, or profile URL (e.g. @TakashiSasaki or https://x.com/username)"),
+    user: z.string().optional().describe("X/Twitter username, @handle, or profile URL (e.g. @TakashiSasaki or https://x.com/username)"),
+    username: z.string().optional().describe("Alias for user (username or @handle)"),
+    handle: z.string().optional().describe("Alias for user (@handle or username)"),
     count: z.number().optional().default(20).describe("Number of recent posts to fetch (max 20, default: 20)"),
     include_media: z.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in recent posts (up to 6 images)."),
     refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache."),
   },
   READ_ONLY,
-  async ({ user, count, include_media, refresh }) => {
-    const username = parseUserUrl(user);
-    if (!username) {
+  async ({ user, username, handle, count, include_media, refresh }) => {
+    const targetUser = user ?? username ?? handle;
+    if (!targetUser) {
       return {
-        content: [{ type: "text" as const, text: `Could not parse username from: ${user}` }],
+        content: [{ type: "text" as const, text: "Please provide a username, handle, or profile URL via 'user'." }],
+        isError: true,
+      };
+    }
+    const resolvedUsername = parseUserUrl(targetUser);
+    if (!resolvedUsername) {
+      return {
+        content: [{ type: "text" as const, text: `Could not parse username from: ${targetUser}` }],
         isError: true,
       };
     }
     const safeCount = Math.min(Math.max(1, count), 20);
     try {
-      const data = await api.fetchUserTimeline(username, safeCount, refresh);
+      const data = await api.fetchUserTimeline(resolvedUsername, safeCount, refresh);
       if (data.code !== 200 || !data.results) {
         return {
-          content: [{ type: "text" as const, text: `Could not fetch timeline for @${username}: ${data.message || "Unknown error"} (code ${data.code})` }],
+          content: [{ type: "text" as const, text: `Could not fetch timeline for @${resolvedUsername}: ${data.message || "Unknown error"} (code ${data.code})` }],
           isError: true,
         };
       }
       if (data.results.length === 0) {
         return {
-          content: [{ type: "text" as const, text: `No recent posts found for @${username}.` }],
+          content: [{ type: "text" as const, text: `No recent posts found for @${resolvedUsername}.` }],
         };
       }
       const parts: string[] = [];
-      parts.push(`# Timeline for @${username} (${data.results.length} posts)`);
+      parts.push(`# Timeline for @${resolvedUsername} (${data.results.length} posts)`);
       parts.push("");
       for (let i = 0; i < data.results.length; i++) {
         parts.push(formatTweet(data.results[i], i));
@@ -961,7 +999,7 @@ server.tool(
       return { content };
     } catch (err) {
       return {
-        content: [{ type: "text" as const, text: `Error fetching timeline for @${username}: ${err}` }],
+        content: [{ type: "text" as const, text: `Error fetching timeline for @${resolvedUsername}: ${err}` }],
         isError: true,
       };
     }
@@ -974,18 +1012,28 @@ server.tool(
   "read_conversation",
   "Fetch an unrolled conversation thread and its top replies from an X/Twitter post. Accepts any tweet URL or ID. Automatically partitions the author's unrolled thread from community replies with visible parent-reply relationships. Set include_media=true to inspect all thread and reply images directly.",
   {
-    url: z.string().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+    url: z.string().optional().describe("X/Twitter URL or tweet ID (e.g. https://x.com/user/status/123 or just 123)"),
+    url_or_id: z.string().optional().describe("Alias for url (URL or tweet ID)"),
+    tweet_id: z.string().optional().describe("Alias for url (tweet ID or URL)"),
+    id: z.string().optional().describe("Alias for url (tweet ID)"),
     include_replies: z.boolean().optional().default(true).describe("Include top community replies to the post (default: true)"),
     max_replies: z.number().optional().default(20).describe("Maximum number of community replies to include (default: 20, max: 100)"),
     include_media: z.boolean().optional().default(false).describe("If true, fetch and return inline image blocks for photos and video thumbnails in the conversation (up to 8 images)."),
     refresh: z.boolean().optional().default(false).describe("Fetch upstream and replace saved data; otherwise reuse persistent cache."),
   },
   READ_ONLY,
-  async ({ url, include_replies, max_replies, include_media, refresh }) => {
-    const parsed = parseTweetUrl(url);
+  async ({ url, url_or_id, tweet_id, id, include_replies, max_replies, include_media, refresh }) => {
+    const targetUrl = url ?? url_or_id ?? tweet_id ?? id;
+    if (!targetUrl) {
+      return {
+        content: [{ type: "text" as const, text: "Please provide an X/Twitter post URL or tweet ID via 'url'." }],
+        isError: true,
+      };
+    }
+    const parsed = parseTweetUrl(targetUrl);
     if (!parsed) {
       return {
-        content: [{ type: "text" as const, text: `Could not parse tweet URL or ID: ${url}` }],
+        content: [{ type: "text" as const, text: `Could not parse tweet URL or ID: ${targetUrl}` }],
         isError: true,
       };
     }
@@ -1161,7 +1209,7 @@ server.tool(
 
 server.tool(
   "download_media",
-  `Download media (images/videos) from a tweet to the local filesystem or retrieve media URLs and inline images.
+  `Download media (images/videos) from a tweet or direct media URL to the local filesystem or retrieve media URLs and inline images.
 
 Returns media items with direct URLs, dimensions, types, and optionally downloaded local file paths and inline image blocks.
 Useful for archiving tweet media or feeding images directly into multimodal LLMs or vision/OCR tools.
@@ -1172,7 +1220,11 @@ Example: 1234567890_0.jpg, 1234567890_1.mp4
 
 Set include_thread=true to download or inspect media across all tweets in the thread in one operation.`,
   {
-    url: z.string().describe("X/Twitter URL or tweet ID"),
+    url: z.string().optional().describe("X/Twitter URL, tweet ID, or direct image/video URL"),
+    url_or_id: z.string().optional().describe("Alias for url"),
+    tweet_id: z.string().optional().describe("Alias for url"),
+    id: z.string().optional().describe("Alias for url"),
+    media_url: z.string().optional().describe("Alias for url (direct media URL)"),
     output_dir: z
       .string()
       .optional()
@@ -1207,11 +1259,99 @@ Set include_thread=true to download or inspect media across all tweets in the th
       ),
   },
   READ_ONLY,
-  async ({ url, output_dir, media_type, refresh, inline_images, include_thread }) => {
-    const parsed = parseTweetUrl(url);
-    if (!parsed) {
+  async ({ url, url_or_id, tweet_id, id, media_url, output_dir, media_type, refresh, inline_images, include_thread }) => {
+    const targetUrl = url ?? url_or_id ?? tweet_id ?? id ?? media_url;
+    if (!targetUrl) {
       return {
-        content: [{ type: "text" as const, text: `Could not parse tweet URL or ID: ${url}` }],
+        content: [{ type: "text" as const, text: "Please provide a tweet URL, tweet ID, or direct media URL via 'url'." }],
+        isError: true,
+      };
+    }
+    const parsed = parseTweetUrl(targetUrl);
+    if (!parsed) {
+      if (targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) {
+        try {
+          if (output_dir) {
+            await mkdir(output_dir, { recursive: true });
+          }
+          const res = await fetch(targetUrl);
+          if (!res.ok) {
+            return {
+              content: [{ type: "text" as const, text: `Failed to download ${targetUrl}: HTTP ${res.status}` }],
+              isError: true,
+            };
+          }
+          const buffer = Buffer.from(await res.arrayBuffer());
+          const mimeType = res.headers.get("content-type") || "";
+
+          let ext = extname(new URL(targetUrl).pathname).split("?")[0];
+          if (!ext) {
+            const ct = mimeType.toLowerCase();
+            if (ct.includes("jpeg") || ct.includes("jpg")) ext = ".jpg";
+            else if (ct.includes("png")) ext = ".png";
+            else if (ct.includes("gif")) ext = ".gif";
+            else if (ct.includes("webp")) ext = ".webp";
+            else if (ct.includes("mp4")) ext = ".mp4";
+            else ext = ".jpg";
+          }
+
+          let filepath: string | undefined;
+          if (output_dir) {
+            const rawBase = basename(new URL(targetUrl).pathname).split("?")[0] || `media_${Date.now()}`;
+            const baseWithoutExt = rawBase.endsWith(ext) ? rawBase.slice(0, -ext.length) : rawBase;
+            filepath = join(output_dir, `${baseWithoutExt}${ext}`);
+            await writeFile(filepath, buffer);
+          }
+
+          const isImage = mimeType.startsWith("image/") || [".jpg", ".jpeg", ".png", ".webp", ".gif"].includes(ext.toLowerCase());
+          let imgBlock: InlineImageContent | undefined;
+          if (inline_images && isImage && buffer) {
+            let finalMime = mimeType.split(";")[0].trim().toLowerCase();
+            if (!finalMime.startsWith("image/")) {
+              if (ext === ".png") finalMime = "image/png";
+              else if (ext === ".webp") finalMime = "image/webp";
+              else if (ext === ".gif") finalMime = "image/gif";
+              else finalMime = "image/jpeg";
+            }
+            imgBlock = {
+              type: "image",
+              data: buffer.toString("base64"),
+              mimeType: finalMime,
+            };
+          }
+
+          const sizeStr = buffer.length >= 1_000_000
+            ? `${(buffer.length / 1_000_000).toFixed(1)}MB`
+            : `${(buffer.length / 1_000).toFixed(0)}KB`;
+
+          const lines: string[] = [
+            `## Direct Media Download`,
+            `- Direct URL: ${targetUrl}`,
+            `- Size: ${sizeStr}`,
+            `- Content-Type: ${mimeType || "unknown"}`,
+          ];
+          if (filepath) {
+            lines.push(`- Local Path: \`${filepath}\``);
+          }
+
+          const content: Array<
+            | { type: "text"; text: string }
+            | { type: "image"; data: string; mimeType: string }
+          > = [{ type: "text" as const, text: lines.join("\n") }];
+          if (imgBlock) {
+            content.push(imgBlock);
+          }
+          return { content };
+        } catch (err) {
+          return {
+            content: [{ type: "text" as const, text: `Error downloading direct media from ${targetUrl}: ${err}` }],
+            isError: true,
+          };
+        }
+      }
+
+      return {
+        content: [{ type: "text" as const, text: `Could not parse tweet URL or ID: ${targetUrl}` }],
         isError: true,
       };
     }
@@ -1497,9 +1637,22 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
   {
     image: z
       .string()
+      .optional()
       .describe(
         "X/Twitter tweet URL or ID, direct image URL (https://...), or local file path"
       ),
+    image_path: z
+      .string()
+      .optional()
+      .describe("Alias for image: local file path"),
+    image_url: z
+      .string()
+      .optional()
+      .describe("Alias for image: direct image URL"),
+    url: z
+      .string()
+      .optional()
+      .describe("Alias for image: tweet URL or image URL"),
     photo_index: z
       .number()
       .optional()
@@ -1522,24 +1675,31 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
       ),
   },
   READ_ONLY,
-  async ({ image, photo_index, lang, include_image }) => {
+  async ({ image, image_path, image_url, url, photo_index, lang, include_image }) => {
+    const targetImage = image ?? image_path ?? image_url ?? url;
+    if (!targetImage) {
+      return {
+        content: [{ type: "text" as const, text: "Please provide an image target via 'image', 'image_path', 'image_url', or 'url'." }],
+        isError: true,
+      };
+    }
     try {
       let imageInput: string | Buffer;
       let sourceInfo = "";
 
-      const parsedTweet = parseTweetUrl(image);
-      const isDigits = /^\d+$/.test(image.trim());
+      const parsedTweet = parseTweetUrl(targetImage);
+      const isDigits = /^\d+$/.test(targetImage.trim());
       let isTweet = false;
 
       if (isDigits) {
         // If it's pure digits, verify if a local file exists with that name
         try {
-          await access(image);
+          await access(targetImage);
           isTweet = false;
         } catch {
           isTweet = true;
         }
-      } else if (parsedTweet && /(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixvx\.com)/i.test(image)) {
+      } else if (parsedTweet && /(?:x\.com|twitter\.com|fxtwitter\.com|vxtwitter\.com|fixvx\.com)/i.test(targetImage)) {
         isTweet = true;
       }
 
@@ -1590,9 +1750,9 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
         }
         imageInput = Buffer.from(await res.arrayBuffer());
         sourceInfo = `Tweet ${data.tweet.id} (photo ${targetIdx + 1}/${photos.length}: ${selectedPhoto.url})`;
-      } else if (image.startsWith("http://") || image.startsWith("https://")) {
+      } else if (targetImage.startsWith("http://") || targetImage.startsWith("https://")) {
         // Fetch image from URL
-        const res = await fetch(image);
+        const res = await fetch(targetImage);
         if (!res.ok) {
           return {
             content: [
@@ -1605,18 +1765,18 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
           };
         }
         imageInput = Buffer.from(await res.arrayBuffer());
-        sourceInfo = image;
+        sourceInfo = targetImage;
       } else {
         // Read local file
         try {
-          imageInput = await readFile(image);
-          sourceInfo = image;
+          imageInput = await readFile(targetImage);
+          sourceInfo = targetImage;
         } catch (err) {
           return {
             content: [
               {
                 type: "text" as const,
-                text: `Could not read file: ${image}\n${err}`,
+                text: `Could not read file: ${targetImage}\n${err}`,
               },
             ],
             isError: true,

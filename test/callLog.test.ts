@@ -74,6 +74,16 @@ test("scanResponses: scans JSON and SSE outputs for success, tool_error, and rpc
   const plainJson = JSON.stringify({ jsonrpc: "2.0", id: 4, result: { ok: true } });
   const plainOutcomes = scanResponses(plainJson, wanted);
   assert.equal(plainOutcomes.get(4), "ok");
+
+  // Truncated SSE response (e.g. large base64 payload truncated)
+  const truncatedSse = `event: message\ndata: {"jsonrpc":"2.0","id":"large-1","result":{"content":[{"type":"image","data":"iVBORw0KGgoAAAANSUhEUgAA... truncated payload`;
+  const truncatedOutcomes = scanResponses(truncatedSse, new Set(["large-1"]));
+  assert.equal(truncatedOutcomes.get("large-1"), "ok");
+
+  // Truncated tool_error
+  const truncatedErr = `data: {"jsonrpc":"2.0","id":"err-1","result":{"isError":true,"content":[{"type":"text","text":"error occurred...`;
+  const errOutcomes = scanResponses(truncatedErr, new Set(["err-1"]));
+  assert.equal(errOutcomes.get("err-1"), "tool_error");
 });
 
 test("readJsonBody and attachResponseCapture: captures streams accurately", async () => {

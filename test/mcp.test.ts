@@ -183,6 +183,53 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.match((resTrends.content[0] as any).text, /Trending Topics on X/);
     assert.match((resTrends.content[0] as any).text, /Artificial Intelligence/);
 
+    // Parameter alias tests
+    const resAliasTweet1 = await client.callTool({ name: "read_tweet", arguments: { url_or_id: "10" } });
+    assert.equal(Boolean(resAliasTweet1.isError), false);
+    assert.match((resAliasTweet1.content[0] as any).text, /post 10/);
+
+    const resAliasTweet2 = await client.callTool({ name: "read_tweet", arguments: { tweet_id: "10" } });
+    assert.equal(Boolean(resAliasTweet2.isError), false);
+
+    const resAliasTweet3 = await client.callTool({ name: "read_tweet", arguments: { id: "10" } });
+    assert.equal(Boolean(resAliasTweet3.isError), false);
+
+    // Flexible URL formats
+    const resMobileTweet = await client.callTool({ name: "read_tweet", arguments: { url: "https://mobile.twitter.com/alice/status/10?s=20" } });
+    assert.equal(Boolean(resMobileTweet.isError), false);
+
+    const resWebStatus = await client.callTool({ name: "read_tweet", arguments: { url: "<https://x.com/i/web/status/10>" } });
+    assert.equal(Boolean(resWebStatus.isError), false);
+
+    // Thread alias
+    const resThreadAlias = await client.callTool({ name: "read_thread", arguments: { url: "10" } });
+    assert.equal(Boolean(resThreadAlias.isError), false);
+
+    // User aliases
+    const resUserAlias1 = await client.callTool({ name: "read_user", arguments: { username: "alice" } });
+    assert.equal(Boolean(resUserAlias1.isError), false);
+    const resUserAlias2 = await client.callTool({ name: "read_user", arguments: { handle: "@alice" } });
+    assert.equal(Boolean(resUserAlias2.isError), false);
+
+    // User timeline aliases
+    const resTimelineAlias = await client.callTool({ name: "read_user_timeline", arguments: { username: "alice", count: 5 } });
+    assert.equal(Boolean(resTimelineAlias.isError), false);
+
+    // Conversation alias
+    const resConvAlias = await client.callTool({ name: "read_conversation", arguments: { url_or_id: "10" } });
+    assert.equal(Boolean(resConvAlias.isError), false);
+
+    // OCR alias
+    const resOcrAlias = await client.callTool({ name: "analyze_media", arguments: { image_url: "12", photo_index: 0 } });
+    assert.equal(Boolean(resOcrAlias.isError), false);
+
+    // Direct media download
+    const resDirectMedia = await client.callTool({ name: "download_media", arguments: { url: "https://pbs.twimg.com/media/photo1.jpg", output_dir: join(dir, "media") } });
+    assert.equal(Boolean(resDirectMedia.isError), false);
+    assert.match((resDirectMedia.content[0] as any).text, /Direct Media Download/);
+    assert.match((resDirectMedia.content[0] as any).text, /photo1\.jpg/);
+    assert.equal(existsSync(join(dir, "media/photo1.jpg")), true);
+
     await call("read_tweet", { url: "invalid" }, true);
     await call("read_tweet", { url: "404" }, true);
     await call("read_tweet", { url: "404" }, true);

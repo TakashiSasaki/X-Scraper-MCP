@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { performance } from "node:perf_hooks";
 
 export const MAX_BODY = 4 * 1024 * 1024;
-export const MAX_RESP_SCAN = 256 * 1024;
+export const MAX_RESP_SCAN = 8 * 1024 * 1024;
 
 export interface CallInfo {
   method: string;
@@ -40,11 +40,17 @@ export function describeMessage(msg: unknown): CallInfo {
   return info;
 }
 
+function escapeRegExp(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /**
  * Scans captured JSON or SSE response text to map JSON-RPC id -> outcome ('ok' | 'tool_error' | 'rpc_error').
  */
 export function scanResponses(text: string, wantedIds: Set<unknown>): Map<unknown, string> {
   const out = new Map<unknown, string>();
+  if (!text || wantedIds.size === 0) return out;
+
   const chunks: string[] = [];
   const trimmed = text.trimStart();
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
@@ -73,9 +79,41 @@ export function scanResponses(text: string, wantedIds: Set<unknown>): Map<unknow
         }
       }
     } catch {
-      // Ignore partial chunks or malformed JSON
+      // Chunk may be truncated (e.g. large base64 payload exceeded MAX_RESP_SCAN or line was split).
+      // Fallback: check remaining wantedIds against this chunk.
+      for (const id of wantedIds) {
+        if (out.has(id)) continue;
+        const idPattern = typeof id === "number" ? `"id"\\s*:\\s*${id}\\b` : `"id"\\s*:\\s*"${escapeRegExp(String(id))}"`;
+        const idRegex = new RegExp(idPattern);
+        if (idRegex.test(chunk)) {
+          if (/"error"\s*:/.test(chunk)) {
+            out.set(id, "rpc_error");
+          } else if (/"isError"\s*:\s*true/.test(chunk)) {
+            out.set(id, "tool_error");
+          } else if (/"result"\s*:/.test(chunk)) {
+            out.set(id, "ok");
+          }
+        }
+      }
     }
   }
+
+  // Also check if any wantedId remains missing and is present anywhere in the full text
+  for (const id of wantedIds) {
+    if (out.has(id)) continue;
+    const idPattern = typeof id === "number" ? `"id"\\s*:\\s*${id}\\b` : `"id"\\s*:\\s*"${escapeRegExp(String(id))}"`;
+    const idRegex = new RegExp(idPattern);
+    if (idRegex.test(text)) {
+      if (/"error"\s*:/.test(text)) {
+        out.set(id, "rpc_error");
+      } else if (/"isError"\s*:\s*true/.test(text)) {
+        out.set(id, "tool_error");
+      } else if (/"result"\s*:/.test(text)) {
+        out.set(id, "ok");
+      }
+    }
+  }
+
   return out;
 }
 
