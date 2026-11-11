@@ -7,6 +7,9 @@ import {
   getClientIp,
   readJsonBody,
   scanResponses,
+  scanResponsesDetailed,
+  sanitizeErrorMessage,
+  wrapTransportWithLogging,
 } from "../src/callLog.js";
 
 test("describeMessage: extracts method, tool name, and arg keys without values", () => {
@@ -256,7 +259,111 @@ test("HTTP transport: MCP_LOG_QUIET=1 suppresses routine initialize but logs too
     allStderr = stderrChunks.join("");
     assert.match(allStderr, /mcp_call .*"method":\s*"tools\/call"/);
     assert.match(allStderr, /"tool":\s*"read_tweet"/);
+    assert.match(allStderr, /"error":\s*".*Could not parse/);
   } finally {
     proc.kill();
+  }
+});
+
+test("sanitizeErrorMessage: redacts tokens and limits length", () => {
+  assert.equal(sanitizeErrorMessage("Error: Authorization: Bearer abc123456789xyz failed"), "Error: Authorization: [REDACTED] failed");
+  assert.equal(sanitizeErrorMessage("Failed with api_key=secret_123456789 on server"), "Failed with [REDACTED] on server");
+  assert.equal(sanitizeErrorMessage("First line\nSecond line\nThird line"), "First line");
+  assert.equal(sanitizeErrorMessage(""), "Unknown error");
+});
+
+test("scanResponsesDetailed: extracts error messages and cache hit/miss", () => {
+  const sseData = [
+    `data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Tweet text (saved response)"}]}}`,
+    ``,
+    `data: {"jsonrpc":"2.0","id":2,"result":{"content":[{"type":"text","text":"Tweet text (upstream response)"}]}}`,
+    ``,
+    `data: {"jsonrpc":"2.0","id":3,"result":{"isError":true,"content":[{"type":"text","text":"FxTwitter API error: Not Found (code 404)"}]}}`,
+    ``,
+    `data: {"jsonrpc":"2.0","id":4,"error":{"code":-32602,"message":"Invalid params"}}`,
+  ].join("\n");
+
+  const detailed = scanResponsesDetailed(sseData, new Set([1, 2, 3, 4]));
+  assert.deepEqual(detailed.get(1), { outcome: "ok", cache: "hit" });
+  assert.deepEqual(detailed.get(2), { outcome: "ok", cache: "miss" });
+  assert.deepEqual(detailed.get(3), { outcome: "tool_error", error: "FxTwitter API error: Not Found (code 404)" });
+  assert.deepEqual(detailed.get(4), { outcome: "rpc_error", error: "Invalid params" });
+});
+
+test("wrapTransportWithLogging: logs stdio requests with outcome, ms, and error", async () => {
+  const stderrLogs: string[] = [];
+  const origConsoleError = console.error;
+  console.error = (msg: unknown) => {
+    if (typeof msg === "string" && msg.startsWith("mcp_call ")) {
+      stderrLogs.push(msg);
+    }
+  };
+
+  try {
+    let messageHandler: ((msg: unknown) => void) | undefined;
+    const sentMessages: unknown[] = [];
+    const mockTransport = {
+      set onmessage(fn: ((msg: unknown) => void) | undefined) {
+        messageHandler = fn;
+      },
+      get onmessage() {
+        return messageHandler;
+      },
+      send: async (msg: unknown) => {
+        sentMessages.push(msg);
+      },
+      start: async () => {},
+      close: async () => {},
+    };
+
+    const wrapped = wrapTransportWithLogging(mockTransport as any, { clientName: "stdio-test" });
+    wrapped.onmessage = () => {};
+
+    // 1. Send tool call
+    wrapped.onmessage!({
+      jsonrpc: "2.0",
+      id: 101,
+      method: "tools/call",
+      params: { name: "read_tweet", arguments: { url: "123" } },
+    });
+
+    // 2. Mock success response
+    await wrapped.send({
+      jsonrpc: "2.0",
+      id: 101,
+      result: {
+        content: [{ type: "text", text: "Tweet content (saved response)" }],
+      },
+    });
+
+    assert.equal(stderrLogs.length, 1);
+    assert.match(stderrLogs[0], /"tool":"read_tweet"/);
+    assert.match(stderrLogs[0], /"outcome":"ok"/);
+    assert.match(stderrLogs[0], /"cache":"hit"/);
+    assert.match(stderrLogs[0], /"transport":"stdio"/);
+    assert.match(stderrLogs[0], /"client":"stdio-test"/);
+
+    // 3. Send failing tool call
+    wrapped.onmessage!({
+      jsonrpc: "2.0",
+      id: 102,
+      method: "tools/call",
+      params: { name: "read_tweet", arguments: { url: "invalid" } },
+    });
+
+    await wrapped.send({
+      jsonrpc: "2.0",
+      id: 102,
+      result: {
+        isError: true,
+        content: [{ type: "text", text: "Could not parse tweet URL or ID: invalid" }],
+      },
+    });
+
+    assert.equal(stderrLogs.length, 2);
+    assert.match(stderrLogs[1], /"outcome":"tool_error"/);
+    assert.match(stderrLogs[1], /"error":"Could not parse tweet URL or ID: invalid"/);
+  } finally {
+    console.error = origConsoleError;
   }
 });

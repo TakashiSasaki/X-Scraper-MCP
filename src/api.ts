@@ -1,3 +1,4 @@
+import { performance } from "node:perf_hooks";
 import { SqliteCache, type CacheInfo } from "./cache.js";
 import type {
   FxTweetResponse,
@@ -23,9 +24,27 @@ export class FxTwitterClient {
   constructor(private readonly cache: SqliteCache, private readonly fetchImpl: typeof fetch = fetch) {}
 
   private async request<T>(path: string): Promise<T> {
-    const response = await this.fetchImpl(`${API_BASE}${path}`, { signal: AbortSignal.timeout(30_000) });
-    if (!response.ok) throw new Error(`FxTwitter API returned ${response.status}: ${response.statusText}`);
-    return response.json() as Promise<T>;
+    const start = performance.now();
+    try {
+      const response = await this.fetchImpl(`${API_BASE}${path}`, { signal: AbortSignal.timeout(30_000) });
+      const ms = Math.round(performance.now() - start);
+      if (!response.ok) {
+        console.error(
+          `upstream_api_error ${JSON.stringify({ endpoint: path, status: response.status, statusText: response.statusText, ms })}`
+        );
+        throw new Error(`FxTwitter API returned ${response.status}: ${response.statusText}`);
+      }
+      return response.json() as Promise<T>;
+    } catch (err: unknown) {
+      const ms = Math.round(performance.now() - start);
+      if (!String(err).includes("FxTwitter API returned")) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        console.error(
+          `upstream_api_error ${JSON.stringify({ endpoint: path, error: errMsg, ms })}`
+        );
+      }
+      throw err;
+    }
   }
 
   async fetchTweet(username: string, tweetId: string, refresh = false): Promise<CachedTweetResponse> {

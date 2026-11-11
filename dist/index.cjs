@@ -35393,6 +35393,7 @@ var import_node_module = require("node:module");
 var import_tesseract = __toESM(require_src(), 1);
 
 // src/api.ts
+var import_node_perf_hooks = require("node:perf_hooks");
 var API_BASE = "https://api.fxtwitter.com";
 function isRecord(value) {
   return typeof value === "object" && value !== null;
@@ -35403,9 +35404,27 @@ var FxTwitterClient = class {
     this.fetchImpl = fetchImpl;
   }
   async request(path) {
-    const response = await this.fetchImpl(`${API_BASE}${path}`, { signal: AbortSignal.timeout(3e4) });
-    if (!response.ok) throw new Error(`FxTwitter API returned ${response.status}: ${response.statusText}`);
-    return response.json();
+    const start = import_node_perf_hooks.performance.now();
+    try {
+      const response = await this.fetchImpl(`${API_BASE}${path}`, { signal: AbortSignal.timeout(3e4) });
+      const ms = Math.round(import_node_perf_hooks.performance.now() - start);
+      if (!response.ok) {
+        console.error(
+          `upstream_api_error ${JSON.stringify({ endpoint: path, status: response.status, statusText: response.statusText, ms })}`
+        );
+        throw new Error(`FxTwitter API returned ${response.status}: ${response.statusText}`);
+      }
+      return response.json();
+    } catch (err) {
+      const ms = Math.round(import_node_perf_hooks.performance.now() - start);
+      if (!String(err).includes("FxTwitter API returned")) {
+        const errMsg = err instanceof Error ? err.message : String(err);
+        console.error(
+          `upstream_api_error ${JSON.stringify({ endpoint: path, error: errMsg, ms })}`
+        );
+      }
+      throw err;
+    }
   }
   async fetchTweet(username, tweetId, refresh = false) {
     const result = await this.cache.getOrFetch(
@@ -35615,9 +35634,10 @@ function formatCacheInfo(info, createdTimestamp) {
 }
 
 // src/index.ts
-var import_node_perf_hooks = require("node:perf_hooks");
+var import_node_perf_hooks3 = require("node:perf_hooks");
 
 // src/callLog.ts
+var import_node_perf_hooks2 = require("node:perf_hooks");
 var MAX_BODY = 4 * 1024 * 1024;
 var MAX_RESP_SCAN = 8 * 1024 * 1024;
 function describeMessage(msg) {
@@ -35646,7 +35666,13 @@ function describeMessage(msg) {
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
-function scanResponses(text, wantedIds) {
+function sanitizeErrorMessage(text, maxChars = 160) {
+  if (typeof text !== "string" || !text.trim()) return "Unknown error";
+  const firstLine = text.split(/\r?\n/)[0].trim();
+  const sanitized = firstLine.replace(/(?:bearer\s+[A-Za-z0-9._~+/-]{8,}|[a-z0-9_.-]*(?:token|key|password|secret|auth)[=:\s]+[A-Za-z0-9._~+/-]{8,})/gi, "[REDACTED]").slice(0, maxChars).trim();
+  return sanitized || "Error";
+}
+function scanResponsesDetailed(text, wantedIds) {
   const out = /* @__PURE__ */ new Map();
   if (!text || wantedIds.size === 0) return out;
   const chunks = [];
@@ -35668,11 +35694,19 @@ function scanResponses(text, wantedIds) {
       for (const item of items) {
         if (!item || typeof item !== "object" || !wantedIds.has(item.id)) continue;
         if ("error" in item) {
-          out.set(item.id, "rpc_error");
+          const errMsg = typeof item.error === "object" && typeof item.error?.message === "string" ? item.error.message : `RPC error ${item.error?.code ?? ""}`;
+          out.set(item.id, { outcome: "rpc_error", error: sanitizeErrorMessage(errMsg) });
         } else if (item.result && typeof item.result === "object" && item.result.isError) {
-          out.set(item.id, "tool_error");
+          const firstText = item.result.content?.find((c) => c.type === "text")?.text;
+          out.set(item.id, { outcome: "tool_error", error: sanitizeErrorMessage(firstText || "Tool execution failed") });
         } else {
-          out.set(item.id, "ok");
+          let cache2;
+          const firstText = item.result?.content?.find((c) => c.type === "text")?.text;
+          if (typeof firstText === "string") {
+            if (firstText.includes("(saved response)")) cache2 = "hit";
+            else if (firstText.includes("(upstream response)")) cache2 = "miss";
+          }
+          out.set(item.id, { outcome: "ok", ...cache2 ? { cache: cache2 } : {} });
         }
       }
     } catch {
@@ -35682,11 +35716,15 @@ function scanResponses(text, wantedIds) {
         const idRegex = new RegExp(idPattern);
         if (idRegex.test(chunk)) {
           if (/"error"\s*:/.test(chunk)) {
-            out.set(id, "rpc_error");
+            out.set(id, { outcome: "rpc_error", error: "RPC error (truncated payload)" });
           } else if (/"isError"\s*:\s*true/.test(chunk)) {
-            out.set(id, "tool_error");
+            const matchText = chunk.match(/"text"\s*:\s*"([^"\\]{1,160})"/);
+            out.set(id, { outcome: "tool_error", error: sanitizeErrorMessage(matchText ? matchText[1] : "Tool execution failed") });
           } else if (/"result"\s*:/.test(chunk)) {
-            out.set(id, "ok");
+            let cache2;
+            if (chunk.includes("(saved response)")) cache2 = "hit";
+            else if (chunk.includes("(upstream response)")) cache2 = "miss";
+            out.set(id, { outcome: "ok", ...cache2 ? { cache: cache2 } : {} });
           }
         }
       }
@@ -35698,11 +35736,15 @@ function scanResponses(text, wantedIds) {
     const idRegex = new RegExp(idPattern);
     if (idRegex.test(text)) {
       if (/"error"\s*:/.test(text)) {
-        out.set(id, "rpc_error");
+        out.set(id, { outcome: "rpc_error", error: "RPC error" });
       } else if (/"isError"\s*:\s*true/.test(text)) {
-        out.set(id, "tool_error");
+        const matchText = text.match(/"text"\s*:\s*"([^"\\]{1,160})"/);
+        out.set(id, { outcome: "tool_error", error: sanitizeErrorMessage(matchText ? matchText[1] : "Tool execution failed") });
       } else if (/"result"\s*:/.test(text)) {
-        out.set(id, "ok");
+        let cache2;
+        if (text.includes("(saved response)")) cache2 = "hit";
+        else if (text.includes("(upstream response)")) cache2 = "miss";
+        out.set(id, { outcome: "ok", ...cache2 ? { cache: cache2 } : {} });
       }
     }
   }
@@ -35758,6 +35800,94 @@ function getClientIp(req) {
     return forwarded.split(",")[0].trim();
   }
   return req.socket.remoteAddress || "?";
+}
+function wrapTransportWithLogging(transport, options = {}) {
+  const client = options.clientName ?? "stdio";
+  const inFlight = /* @__PURE__ */ new Map();
+  let storedHandler = transport.onmessage;
+  Object.defineProperty(transport, "onmessage", {
+    get() {
+      return storedHandler;
+    },
+    set(handler) {
+      if (!handler) {
+        storedHandler = void 0;
+        return;
+      }
+      storedHandler = (msg, extra) => {
+        try {
+          const info = describeMessage(msg);
+          if (info.id !== null && info.id !== void 0) {
+            inFlight.set(info.id, { start: import_node_perf_hooks2.performance.now(), info });
+          } else if (info.method?.startsWith("notifications/")) {
+            const isQuiet = process.env.MCP_LOG_QUIET === "1";
+            if (!isQuiet) {
+              console.error(
+                `mcp_call ${JSON.stringify({ ...info, outcome: "accepted", transport: "stdio", client })}`
+              );
+            }
+          }
+        } catch {
+        }
+        return handler(msg, extra);
+      };
+    },
+    configurable: true,
+    enumerable: true
+  });
+  const origSend = transport.send.bind(transport);
+  transport.send = async (msg) => {
+    try {
+      const msgObj = msg;
+      if (msgObj && typeof msgObj === "object" && msgObj.id !== void 0 && inFlight.has(msgObj.id)) {
+        const { start, info } = inFlight.get(msgObj.id);
+        inFlight.delete(msgObj.id);
+        const elapsedMs = Math.round(import_node_perf_hooks2.performance.now() - start);
+        let outcome = "ok";
+        let error48;
+        let cacheStatus;
+        if ("error" in msgObj) {
+          outcome = "rpc_error";
+          const errObj = msgObj.error;
+          error48 = sanitizeErrorMessage(errObj?.message || `RPC error ${errObj?.code ?? ""}`);
+        } else if (msgObj.result && typeof msgObj.result === "object") {
+          const resultObj = msgObj.result;
+          if (resultObj.isError) {
+            outcome = "tool_error";
+            const content = resultObj.content;
+            const firstText = content?.find((c) => c.type === "text")?.text;
+            error48 = sanitizeErrorMessage(firstText || "Tool execution failed");
+          } else {
+            outcome = "ok";
+            const content = resultObj.content;
+            const firstText = content?.find((c) => c.type === "text")?.text;
+            if (typeof firstText === "string") {
+              if (firstText.includes("(saved response)")) cacheStatus = "hit";
+              else if (firstText.includes("(upstream response)")) cacheStatus = "miss";
+            }
+          }
+        }
+        const isQuiet = process.env.MCP_LOG_QUIET === "1";
+        const isToolCall = info.method === "tools/call";
+        const isError = outcome !== "ok";
+        if (!isQuiet || isToolCall || isError) {
+          const logData = {
+            ...info,
+            outcome,
+            transport: "stdio",
+            ms: elapsedMs,
+            client
+          };
+          if (cacheStatus) logData.cache = cacheStatus;
+          if (error48) logData.error = error48;
+          console.error(`mcp_call ${JSON.stringify(logData)}`);
+        }
+      }
+    } catch {
+    }
+    return origSend(msg);
+  };
+  return transport;
 }
 
 // src/version.ts
@@ -37363,7 +37493,7 @@ async function main() {
           return;
         }
         if (req.url === "/mcp" || req.url?.startsWith("/mcp?")) {
-          const start = import_node_perf_hooks.performance.now();
+          const start = import_node_perf_hooks3.performance.now();
           const client = getClientIp(req);
           const mcpServer = createServer();
           const httpTransport = new StreamableHTTPServerTransport({
@@ -37382,17 +37512,26 @@ async function main() {
             const logOutcome = () => {
               if (logged) return;
               logged = true;
-              const elapsedMs = Math.round(import_node_perf_hooks.performance.now() - start);
-              const outcomes = scanResponses(capture.getCapturedText(), wantedIds);
+              const elapsedMs = Math.round(import_node_perf_hooks3.performance.now() - start);
+              const outcomes = scanResponsesDetailed(capture.getCapturedText(), wantedIds);
               for (const info of infos) {
-                const outcome = outcomes.get(info.id) ?? (info.id === null || info.id === void 0 ? "accepted" : res.statusCode >= 400 ? "http_error" : "n/a");
+                const analysis = outcomes.get(info.id);
+                const outcome = analysis?.outcome ?? (info.id === null || info.id === void 0 ? "accepted" : res.statusCode >= 400 ? "http_error" : "n/a");
                 const isQuiet = process.env.MCP_LOG_QUIET === "1";
                 const isToolCall = info.method === "tools/call";
                 const isError = res.statusCode >= 400 || typeof outcome === "string" && outcome.endsWith("_error");
                 if (!isQuiet || isToolCall || isError) {
-                  console.error(
-                    `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
-                  );
+                  const logData = {
+                    ...info,
+                    http: res.statusCode,
+                    outcome,
+                    ms: elapsedMs,
+                    client
+                  };
+                  if (analysis?.cache) logData.cache = analysis.cache;
+                  if (analysis?.error) logData.error = analysis.error;
+                  else if (res.statusCode >= 400) logData.error = `HTTP ${res.statusCode} ${res.statusMessage || ""}`.trim();
+                  console.error(`mcp_call ${JSON.stringify(logData)}`);
                 }
               }
             };
@@ -37413,7 +37552,7 @@ async function main() {
             const logOutcome = () => {
               if (logged) return;
               logged = true;
-              const elapsedMs = Math.round(import_node_perf_hooks.performance.now() - start);
+              const elapsedMs = Math.round(import_node_perf_hooks3.performance.now() - start);
               const isQuiet = process.env.MCP_LOG_QUIET === "1";
               const isError = res.statusCode >= 400;
               if (!isQuiet || isError) {
@@ -37458,10 +37597,17 @@ async function main() {
     return;
   }
   const server = createServer();
-  const stdioTransport = new StdioServerTransport();
+  const rawStdioTransport = new StdioServerTransport();
+  const stdioTransport = wrapTransportWithLogging(rawStdioTransport, { clientName: "stdio" });
   await server.connect(stdioTransport);
   console.error(`X-Scraper MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandled_rejection", reason instanceof Error ? { message: reason.message, stack: reason.stack } : { reason: String(reason) });
+});
+process.on("uncaughtException", (err) => {
+  console.error("uncaught_exception", { message: err.message, stack: err.stack });
+});
 main().catch((err) => {
   console.error("Fatal error:", err);
   process.exit(1);

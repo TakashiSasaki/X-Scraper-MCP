@@ -13,7 +13,7 @@ import Tesseract from "tesseract.js";
 import { FxTwitterClient } from "./api.js";
 import { SqliteCache, formatCacheInfo, type CacheInfo } from "./cache.js";
 import { performance } from "node:perf_hooks";
-import { attachResponseCapture, describeMessage, getClientIp, readJsonBody, scanResponses } from "./callLog.js";
+import { attachResponseCapture, describeMessage, getClientIp, readJsonBody, scanResponses, scanResponsesDetailed, wrapTransportWithLogging } from "./callLog.js";
 import { serverVersion } from "./version.js";
 import { readCacheStatistics } from "./cacheStats.js";
 import type { FxTweetAuthor, FxTweet, FxArticle, FxArticleEntity, FxConversationResponse } from "./types.js";
@@ -1927,10 +1927,11 @@ async function main() {
               if (logged) return;
               logged = true;
               const elapsedMs = Math.round(performance.now() - start);
-              const outcomes = scanResponses(capture.getCapturedText(), wantedIds);
+              const outcomes = scanResponsesDetailed(capture.getCapturedText(), wantedIds);
               for (const info of infos) {
+                const analysis = outcomes.get(info.id);
                 const outcome =
-                  outcomes.get(info.id) ??
+                  analysis?.outcome ??
                   (info.id === null || info.id === undefined
                     ? "accepted"
                     : res.statusCode >= 400
@@ -1940,9 +1941,17 @@ async function main() {
                 const isToolCall = info.method === "tools/call";
                 const isError = res.statusCode >= 400 || (typeof outcome === "string" && outcome.endsWith("_error"));
                 if (!isQuiet || isToolCall || isError) {
-                  console.error(
-                    `mcp_call ${JSON.stringify({ ...info, http: res.statusCode, outcome, ms: elapsedMs, client })}`
-                  );
+                  const logData: Record<string, unknown> = {
+                    ...info,
+                    http: res.statusCode,
+                    outcome,
+                    ms: elapsedMs,
+                    client,
+                  };
+                  if (analysis?.cache) logData.cache = analysis.cache;
+                  if (analysis?.error) logData.error = analysis.error;
+                  else if (res.statusCode >= 400) logData.error = `HTTP ${res.statusCode} ${res.statusMessage || ""}`.trim();
+                  console.error(`mcp_call ${JSON.stringify(logData)}`);
                 }
               }
             };
@@ -2008,10 +2017,18 @@ async function main() {
   }
 
   const server = createServer();
-  const stdioTransport = new StdioServerTransport();
+  const rawStdioTransport = new StdioServerTransport();
+  const stdioTransport = wrapTransportWithLogging(rawStdioTransport, { clientName: "stdio" });
   await server.connect(stdioTransport);
   console.error(`X-Scraper MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
+
+process.on("unhandledRejection", (reason) => {
+  console.error("unhandled_rejection", reason instanceof Error ? { message: reason.message, stack: reason.stack } : { reason: String(reason) });
+});
+process.on("uncaughtException", (err) => {
+  console.error("uncaught_exception", { message: err.message, stack: err.stack });
+});
 
 main().catch((err) => {
   console.error("Fatal error:", err);
