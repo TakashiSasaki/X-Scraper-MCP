@@ -14,6 +14,7 @@ import { FxTwitterClient } from "./api.js";
 import { SqliteCache, formatCacheInfo, type CacheInfo } from "./cache.js";
 import { performance } from "node:perf_hooks";
 import { attachResponseCapture, describeMessage, getClientIp, readJsonBody, scanResponses, scanResponsesDetailed, wrapTransportWithLogging } from "./callLog.js";
+import { handleModernHttpPost, LEGACY_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION_HEADER, registerDiscoverHandler, shouldHandleModernHttp, wrapTransportWithModernProtocol } from "./modernProtocol.js";
 import { serverVersion } from "./version.js";
 import { readCacheStatistics } from "./cacheStats.js";
 import type { FxTweetAuthor, FxTweet, FxArticle, FxArticleEntity, FxConversationResponse } from "./types.js";
@@ -590,13 +591,16 @@ function formatUser(user: FxTweetAuthor): string {
 
 // ── MCP Server ─────────────────────────────────────────────────────────────
 
+const SERVER_INFO = {
+  name: "x-scraper",
+  version: VERSION,
+  icons: [{"src": "https://x-scraper.moukaeritai.work/icons/icon-512.png?v=ec42466d96d1", "mimeType": "image/png", "sizes": ["512x512"]}, {"src": "https://x-scraper.moukaeritai.work/favicon.svg?v=ec42466d96d1", "mimeType": "image/svg+xml", "sizes": ["any"]}],
+};
+
 function createServer(): McpServer {
-  const server = new McpServer({
-    name: "x-scraper",
-    version: VERSION,
-    icons: [{"src": "https://x-scraper.moukaeritai.work/icons/icon-512.png?v=ec42466d96d1", "mimeType": "image/png", "sizes": ["512x512"]}, {"src": "https://x-scraper.moukaeritai.work/favicon.svg?v=ec42466d96d1", "mimeType": "image/svg+xml", "sizes": ["any"]}],
-  });
+  const server = new McpServer(SERVER_INFO);
   registerTools(server);
+  registerDiscoverHandler(server, { serverInfo: SERVER_INFO });
   return server;
 }
 
@@ -1905,15 +1909,18 @@ async function main() {
           return;
         }
         if (req.url === "/mcp" || req.url?.startsWith("/mcp?")) {
-          const start = performance.now();
-          const client = getClientIp(req);
-          const mcpServer = createServer();
-          const httpTransport = new StreamableHTTPServerTransport({
-            sessionIdGenerator: undefined,
-          });
-
           if (req.method === "POST") {
-            const { parsed } = await readJsonBody(req);
+            const { raw, parsed } = await readJsonBody(req);
+            if (shouldHandleModernHttp(req, parsed)) {
+              await handleModernHttpPost(req, res, raw, parsed, createServer, { serverInfo: SERVER_INFO });
+              return;
+            }
+            const start = performance.now();
+            const client = getClientIp(req);
+            const mcpServer = createServer();
+            const httpTransport = new StreamableHTTPServerTransport({
+              sessionIdGenerator: undefined,
+            });
             const batch = Array.isArray(parsed) ? parsed : [parsed];
             const infos = batch.filter((m) => m !== undefined).map(describeMessage);
             if (infos.length === 0) {
@@ -1967,6 +1974,21 @@ async function main() {
             return;
           }
 
+          const protoHeader = req.headers[MCP_PROTOCOL_VERSION_HEADER];
+          const protoValue = Array.isArray(protoHeader) ? protoHeader[0] : protoHeader;
+          if (protoValue !== undefined && !LEGACY_PROTOCOL_VERSIONS.has(protoValue)) {
+            res.writeHead(405, { Allow: "POST" });
+            res.end();
+            return;
+          }
+
+          const start = performance.now();
+          const client = getClientIp(req);
+          const mcpServer = createServer();
+          const httpTransport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: undefined,
+          });
+
           if (req.method === "GET") {
             let logged = false;
             const logOutcome = () => {
@@ -2018,7 +2040,8 @@ async function main() {
 
   const server = createServer();
   const rawStdioTransport = new StdioServerTransport();
-  const stdioTransport = wrapTransportWithLogging(rawStdioTransport, { clientName: "stdio" });
+  const loggedStdioTransport = wrapTransportWithLogging(rawStdioTransport, { clientName: "stdio" });
+  const stdioTransport = wrapTransportWithModernProtocol(loggedStdioTransport, { serverInfo: SERVER_INFO });
   await server.connect(stdioTransport);
   console.error(`X-Scraper MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }

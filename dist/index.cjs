@@ -35634,7 +35634,7 @@ function formatCacheInfo(info, createdTimestamp) {
 }
 
 // src/index.ts
-var import_node_perf_hooks3 = require("node:perf_hooks");
+var import_node_perf_hooks4 = require("node:perf_hooks");
 
 // src/callLog.ts
 var import_node_perf_hooks2 = require("node:perf_hooks");
@@ -35886,6 +35886,476 @@ function wrapTransportWithLogging(transport, options = {}) {
     } catch {
     }
     return origSend(msg);
+  };
+  return transport;
+}
+
+// src/modernProtocol.ts
+var import_node_perf_hooks3 = require("node:perf_hooks");
+var MODERN_PROTOCOL_VERSIONS = ["2026-07-28"];
+var LEGACY_PROTOCOL_VERSIONS = /* @__PURE__ */ new Set([
+  "2025-11-25",
+  "2025-06-18",
+  "2025-03-26",
+  "2024-11-05",
+  "2024-10-07"
+]);
+var PROTOCOL_VERSION_META_KEY = "io.modelcontextprotocol/protocolVersion";
+var CLIENT_CAPABILITIES_META_KEY = "io.modelcontextprotocol/clientCapabilities";
+var SERVER_INFO_META_KEY = "io.modelcontextprotocol/serverInfo";
+var MCP_PROTOCOL_VERSION_HEADER = "mcp-protocol-version";
+var MCP_METHOD_HEADER = "mcp-method";
+var MCP_NAME_HEADER = "mcp-name";
+var ROUTING_HEADER_NAMES = /* @__PURE__ */ new Set([
+  MCP_PROTOCOL_VERSION_HEADER,
+  MCP_METHOD_HEADER,
+  MCP_NAME_HEADER
+]);
+var NAME_BEARING_METHODS = {
+  "tools/call": "name",
+  "prompts/get": "name",
+  "resources/read": "uri"
+};
+var CACHEABLE_METHODS = /* @__PURE__ */ new Set([
+  "server/discover",
+  "tools/list",
+  "prompts/list",
+  "resources/list",
+  "resources/templates/list"
+]);
+var MODERN_REMOVED_METHODS = /* @__PURE__ */ new Set([
+  "initialize",
+  "logging/setLevel",
+  "ping",
+  "resources/subscribe",
+  "resources/unsubscribe"
+]);
+var JSONRPC_ERROR_CODES = {
+  PARSE_ERROR: -32700,
+  INVALID_REQUEST: -32600,
+  METHOD_NOT_FOUND: -32601,
+  INVALID_PARAMS: -32602,
+  INTERNAL_ERROR: -32603,
+  HEADER_MISMATCH: -32020,
+  MISSING_REQUIRED_CLIENT_CAPABILITY: -32021,
+  UNSUPPORTED_PROTOCOL_VERSION: -32022
+};
+var ERROR_CODE_HTTP_STATUS = {
+  [JSONRPC_ERROR_CODES.PARSE_ERROR]: 400,
+  [JSONRPC_ERROR_CODES.INVALID_REQUEST]: 400,
+  [JSONRPC_ERROR_CODES.INVALID_PARAMS]: 400,
+  [JSONRPC_ERROR_CODES.HEADER_MISMATCH]: 400,
+  [JSONRPC_ERROR_CODES.MISSING_REQUIRED_CLIENT_CAPABILITY]: 400,
+  [JSONRPC_ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION]: 400,
+  [JSONRPC_ERROR_CODES.METHOD_NOT_FOUND]: 404
+};
+var DiscoverRequestSchema = external_exports3.object({
+  method: external_exports3.literal("server/discover"),
+  params: external_exports3.record(external_exports3.string(), external_exports3.unknown()).nullable().optional()
+});
+var B64_SENTINEL_RE = /^=\?base64\?(?<payload>.*)\?=$/;
+function isPlainObject3(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function decodeHeaderValue(value) {
+  if (value === void 0) return void 0;
+  const match = B64_SENTINEL_RE.exec(value);
+  if (!match?.groups) return value;
+  const payload = match.groups.payload;
+  try {
+    const buf = Buffer.from(payload, "base64");
+    if (buf.toString("base64") !== payload) return void 0;
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    return text;
+  } catch {
+    return void 0;
+  }
+}
+function findDuplicatedRoutingHeader(rawHeaders) {
+  const seen = /* @__PURE__ */ new Set();
+  for (let i = 0; i < rawHeaders.length; i += 2) {
+    const key = rawHeaders[i].toLowerCase();
+    if (ROUTING_HEADER_NAMES.has(key)) {
+      if (seen.has(key)) return key;
+      seen.add(key);
+    }
+  }
+  return void 0;
+}
+function shapeModernResult(method, result, serverInfo) {
+  const shaped = { ...result };
+  if (CACHEABLE_METHODS.has(method)) {
+    if (shaped.ttlMs === void 0) shaped.ttlMs = 0;
+    if (shaped.cacheScope === void 0) shaped.cacheScope = "private";
+  }
+  if (shaped.resultType === void 0 || shaped.resultType === null) {
+    shaped.resultType = "complete";
+  }
+  const rawMeta = shaped._meta;
+  if (rawMeta === void 0 || rawMeta === null) {
+    shaped._meta = { [SERVER_INFO_META_KEY]: serverInfo };
+  } else if (isPlainObject3(rawMeta) && (rawMeta[SERVER_INFO_META_KEY] === void 0 || rawMeta[SERVER_INFO_META_KEY] === null)) {
+    shaped._meta = { ...rawMeta, [SERVER_INFO_META_KEY]: serverInfo };
+  }
+  return shaped;
+}
+function registerDiscoverHandler(mcpServer, meta3) {
+  mcpServer.server.setRequestHandler(DiscoverRequestSchema, async () => {
+    const rawServer = mcpServer.server;
+    const capabilities = typeof rawServer.getCapabilities === "function" ? rawServer.getCapabilities() : meta3.capabilities ?? {};
+    const result = {
+      supportedVersions: [...MODERN_PROTOCOL_VERSIONS],
+      capabilities,
+      resultType: "complete",
+      ttlMs: 0,
+      cacheScope: "private",
+      _meta: {
+        [SERVER_INFO_META_KEY]: meta3.serverInfo
+      }
+    };
+    if (meta3.instructions !== void 0) {
+      result.instructions = meta3.instructions;
+    }
+    return result;
+  });
+}
+function hasModernMeta(body) {
+  if (!isPlainObject3(body) || !isPlainObject3(body.params)) return false;
+  const meta3 = body.params._meta;
+  return isPlainObject3(meta3) && PROTOCOL_VERSION_META_KEY in meta3;
+}
+function getHeaderSingle(req, name) {
+  const value = req.headers[name];
+  if (Array.isArray(value)) return value[0];
+  return value;
+}
+function shouldHandleModernHttp(req, parsed) {
+  const versionHeader = getHeaderSingle(req, MCP_PROTOCOL_VERSION_HEADER);
+  if (isPlainObject3(parsed) && parsed.method === "server/discover") {
+    return true;
+  }
+  if (hasModernMeta(parsed)) {
+    return true;
+  }
+  if (versionHeader !== void 0) {
+    return !LEGACY_PROTOCOL_VERSIONS.has(versionHeader);
+  }
+  return false;
+}
+function acceptsJson(req) {
+  const accept = getHeaderSingle(req, "accept");
+  if (!accept) return false;
+  const lower = accept.toLowerCase();
+  return lower.includes("application/json") || lower.includes("*/*") || lower.includes("application/*");
+}
+function isValidJsonRpcId(id) {
+  if (typeof id === "string") return true;
+  if (typeof id === "number") return Number.isInteger(id);
+  return false;
+}
+function makeJsonRpcError(id, code, message, data) {
+  const error48 = { code, message };
+  if (data !== void 0) error48.data = data;
+  return { jsonrpc: "2.0", id, error: error48 };
+}
+function httpStatusForErrorCode(code) {
+  return ERROR_CODE_HTTP_STATUS[code] ?? 200;
+}
+var SingleExchangeTransport = class {
+  onclose;
+  onerror;
+  onmessage;
+  sessionId;
+  resolveResponse;
+  async start() {
+  }
+  async close() {
+    this.onclose?.();
+  }
+  async send(message) {
+    if (this.resolveResponse && ("result" in message || "error" in message)) {
+      const resolve2 = this.resolveResponse;
+      this.resolveResponse = void 0;
+      resolve2(message);
+    }
+  }
+  dispatch(request) {
+    return new Promise((resolve2, reject) => {
+      if (!this.onmessage) {
+        reject(new Error("Transport not connected"));
+        return;
+      }
+      this.resolveResponse = resolve2;
+      try {
+        this.onmessage(request);
+      } catch (err) {
+        this.resolveResponse = void 0;
+        reject(err);
+      }
+    });
+  }
+};
+function unsupportedProtocolRejection(requested) {
+  return {
+    code: JSONRPC_ERROR_CODES.UNSUPPORTED_PROTOCOL_VERSION,
+    message: "Unsupported protocol version",
+    data: {
+      supported: [...MODERN_PROTOCOL_VERSIONS],
+      requested
+    }
+  };
+}
+function classifyInboundHttpRequest(req, body) {
+  const params = body.params;
+  const meta3 = isPlainObject3(params) ? params._meta : void 0;
+  if (!isPlainObject3(meta3)) {
+    return {
+      code: JSONRPC_ERROR_CODES.INVALID_PARAMS,
+      message: `params._meta must be an object carrying the required '${PROTOCOL_VERSION_META_KEY}' and '${CLIENT_CAPABILITIES_META_KEY}' envelope keys`
+    };
+  }
+  const missing = [];
+  if (!(PROTOCOL_VERSION_META_KEY in meta3)) missing.push(PROTOCOL_VERSION_META_KEY);
+  if (!(CLIENT_CAPABILITIES_META_KEY in meta3)) missing.push(CLIENT_CAPABILITIES_META_KEY);
+  if (missing.length > 0) {
+    return {
+      code: JSONRPC_ERROR_CODES.INVALID_PARAMS,
+      message: `params._meta is missing the required envelope key(s): ${missing.join(", ")}`
+    };
+  }
+  const protocolVersion = meta3[PROTOCOL_VERSION_META_KEY];
+  const versionHeader = getHeaderSingle(req, MCP_PROTOCOL_VERSION_HEADER);
+  if (versionHeader === void 0 || versionHeader !== protocolVersion) {
+    return {
+      code: JSONRPC_ERROR_CODES.HEADER_MISMATCH,
+      message: `${MCP_PROTOCOL_VERSION_HEADER} header does not match the request envelope's protocol version`
+    };
+  }
+  const method = body.method;
+  const methodHeader = getHeaderSingle(req, MCP_METHOD_HEADER);
+  if (methodHeader !== method) {
+    return {
+      code: JSONRPC_ERROR_CODES.HEADER_MISMATCH,
+      message: `${MCP_METHOD_HEADER} header does not match the request body's method`
+    };
+  }
+  if (typeof method === "string" && method in NAME_BEARING_METHODS && isPlainObject3(params)) {
+    const paramKey = NAME_BEARING_METHODS[method];
+    const bodyValue = params[paramKey];
+    if (bodyValue !== void 0 && bodyValue !== null) {
+      const decodedName = decodeHeaderValue(getHeaderSingle(req, MCP_NAME_HEADER));
+      if (decodedName !== bodyValue) {
+        return {
+          code: JSONRPC_ERROR_CODES.HEADER_MISMATCH,
+          message: `${MCP_NAME_HEADER} header does not match the request body's '${paramKey}' parameter`
+        };
+      }
+    }
+  }
+  if (typeof protocolVersion !== "string") {
+    return {
+      code: JSONRPC_ERROR_CODES.INVALID_PARAMS,
+      message: "the protocol-version envelope value must be a string"
+    };
+  }
+  if (!MODERN_PROTOCOL_VERSIONS.includes(protocolVersion)) {
+    return unsupportedProtocolRejection(protocolVersion);
+  }
+  return { protocolVersion };
+}
+function logModernCall(start, client, req, res, responseBody) {
+  const elapsedMs = Math.round(import_node_perf_hooks3.performance.now() - start);
+  const info = req ? describeMessage(req) : { method: "invalid_payload", id: null };
+  const isQuiet = process.env.MCP_LOG_QUIET === "1";
+  if (info.id === null || info.id === void 0) {
+    const isError2 = res.statusCode >= 400;
+    if (!isQuiet || isError2) {
+      const logData = {
+        ...info,
+        http: res.statusCode,
+        outcome: isError2 ? "http_error" : "accepted",
+        ms: elapsedMs,
+        client
+      };
+      if (isError2) logData.error = `HTTP ${res.statusCode} ${res.statusMessage || ""}`.trim();
+      console.error(`mcp_call ${JSON.stringify(logData)}`);
+    }
+    return;
+  }
+  const wantedIds = /* @__PURE__ */ new Set([info.id]);
+  const outcomes = scanResponsesDetailed(responseBody, wantedIds);
+  const analysis = outcomes.get(info.id);
+  const outcome = analysis?.outcome ?? (res.statusCode >= 400 ? "http_error" : "n/a");
+  const isToolCall = info.method === "tools/call";
+  const isError = res.statusCode >= 400 || typeof outcome === "string" && outcome.endsWith("_error");
+  if (!isQuiet || isToolCall || isError) {
+    const logData = {
+      ...info,
+      http: res.statusCode,
+      outcome,
+      ms: elapsedMs,
+      client
+    };
+    if (analysis?.cache) logData.cache = analysis.cache;
+    if (analysis?.error) logData.error = analysis.error;
+    else if (res.statusCode >= 400) logData.error = `HTTP ${res.statusCode} ${res.statusMessage || ""}`.trim();
+    console.error(`mcp_call ${JSON.stringify(logData)}`);
+  }
+}
+async function handleModernHttpPost(req, res, raw, parsed, createServer2, meta3) {
+  const start = import_node_perf_hooks3.performance.now();
+  const client = getClientIp(req);
+  const capture = attachResponseCapture(res);
+  let logged = false;
+  const reqObj = isPlainObject3(parsed) ? parsed : void 0;
+  const emitLog = () => {
+    if (logged) return;
+    logged = true;
+    logModernCall(start, client, reqObj, res, capture.getCapturedText());
+  };
+  res.on("finish", emitLog);
+  res.on("close", emitLog);
+  const sendJson = (status, payload) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(payload));
+  };
+  if (!acceptsJson(req)) {
+    res.writeHead(406, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "Not Acceptable: Accept must include application/json" }));
+    return;
+  }
+  if (parsed === void 0 || !raw.trim()) {
+    sendJson(400, makeJsonRpcError(null, JSONRPC_ERROR_CODES.PARSE_ERROR, "Parse error"));
+    return;
+  }
+  if (isPlainObject3(parsed) && !("id" in parsed)) {
+    if (parsed.jsonrpc !== "2.0" || typeof parsed.method !== "string") {
+      sendJson(
+        400,
+        makeJsonRpcError(null, JSONRPC_ERROR_CODES.INVALID_REQUEST, "Body must be a single JSON-RPC request or notification object")
+      );
+      return;
+    }
+    const requestedVersion = getHeaderSingle(req, MCP_PROTOCOL_VERSION_HEADER) ?? "";
+    if (!MODERN_PROTOCOL_VERSIONS.includes(requestedVersion)) {
+      const rej = unsupportedProtocolRejection(requestedVersion);
+      sendJson(httpStatusForErrorCode(rej.code), makeJsonRpcError(null, rej.code, rej.message, rej.data));
+      return;
+    }
+    res.writeHead(202);
+    res.end();
+    return;
+  }
+  if (!isPlainObject3(parsed) || parsed.jsonrpc !== "2.0" || typeof parsed.method !== "string" || !isValidJsonRpcId(parsed.id)) {
+    sendJson(
+      400,
+      makeJsonRpcError(null, JSONRPC_ERROR_CODES.INVALID_REQUEST, "Body must be a single JSON-RPC request or notification object")
+    );
+    return;
+  }
+  const requestId = parsed.id;
+  const duplicated = findDuplicatedRoutingHeader(req.rawHeaders);
+  if (duplicated) {
+    sendJson(
+      400,
+      makeJsonRpcError(requestId, JSONRPC_ERROR_CODES.HEADER_MISMATCH, `${duplicated} header appears more than once`)
+    );
+    return;
+  }
+  const verdict = classifyInboundHttpRequest(req, parsed);
+  if ("code" in verdict) {
+    sendJson(httpStatusForErrorCode(verdict.code), makeJsonRpcError(requestId, verdict.code, verdict.message, verdict.data));
+    return;
+  }
+  if (MODERN_REMOVED_METHODS.has(parsed.method)) {
+    sendJson(404, makeJsonRpcError(requestId, JSONRPC_ERROR_CODES.METHOD_NOT_FOUND, "Method not found"));
+    return;
+  }
+  const mcpServer = createServer2();
+  const transport = new SingleExchangeTransport();
+  try {
+    await mcpServer.connect(transport);
+    const reply = await transport.dispatch(parsed);
+    if ("error" in reply && isPlainObject3(reply.error)) {
+      const code = typeof reply.error.code === "number" ? reply.error.code : JSONRPC_ERROR_CODES.INTERNAL_ERROR;
+      sendJson(httpStatusForErrorCode(code), reply);
+      return;
+    }
+    if ("result" in reply && isPlainObject3(reply.result)) {
+      const shaped = shapeModernResult(parsed.method, reply.result, meta3.serverInfo);
+      sendJson(200, { ...reply, result: shaped });
+      return;
+    }
+    sendJson(200, reply);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    sendJson(200, makeJsonRpcError(requestId, JSONRPC_ERROR_CODES.INTERNAL_ERROR, message));
+  } finally {
+    await transport.close().catch(() => {
+    });
+    await mcpServer.close().catch(() => {
+    });
+  }
+}
+function wrapTransportWithModernProtocol(transport, meta3) {
+  const inFlightMethods = /* @__PURE__ */ new Map();
+  let sessionNegotiatedModern = false;
+  const trackInbound = (msg) => {
+    if (isPlainObject3(msg) && typeof msg.method === "string" && msg.id !== void 0 && msg.id !== null) {
+      const isDiscover = msg.method === "server/discover";
+      const reqMeta = isPlainObject3(msg.params) && isPlainObject3(msg.params._meta) ? msg.params._meta : void 0;
+      const reqVersion = reqMeta ? reqMeta[PROTOCOL_VERSION_META_KEY] : void 0;
+      if (isDiscover || typeof reqVersion === "string" && MODERN_PROTOCOL_VERSIONS.includes(reqVersion)) {
+        sessionNegotiatedModern = true;
+      } else if (msg.method === "initialize") {
+        sessionNegotiatedModern = false;
+      }
+      const modern = isDiscover || sessionNegotiatedModern || typeof reqVersion === "string" && MODERN_PROTOCOL_VERSIONS.includes(reqVersion);
+      inFlightMethods.set(msg.id, { method: msg.method, modern });
+    }
+  };
+  const prevDesc = Object.getOwnPropertyDescriptor(transport, "onmessage");
+  let storedHandler = transport.onmessage;
+  Object.defineProperty(transport, "onmessage", {
+    get() {
+      return prevDesc?.get ? prevDesc.get.call(transport) : storedHandler;
+    },
+    set(handler) {
+      if (!handler) {
+        if (prevDesc?.set) {
+          prevDesc.set.call(transport, void 0);
+        } else {
+          storedHandler = void 0;
+        }
+        return;
+      }
+      const wrapped = (msg, extra) => {
+        trackInbound(msg);
+        return handler(msg, extra);
+      };
+      if (prevDesc?.set) {
+        prevDesc.set.call(transport, wrapped);
+      } else {
+        storedHandler = wrapped;
+      }
+    },
+    configurable: true,
+    enumerable: true
+  });
+  if (storedHandler) {
+    transport.onmessage = storedHandler;
+  }
+  const origSend = transport.send.bind(transport);
+  transport.send = async (msg, options) => {
+    if (isPlainObject3(msg) && msg.id !== void 0 && inFlightMethods.has(msg.id)) {
+      const tracked = inFlightMethods.get(msg.id);
+      inFlightMethods.delete(msg.id);
+      if (tracked.modern && "result" in msg && isPlainObject3(msg.result)) {
+        const shaped = shapeModernResult(tracked.method, msg.result, meta3.serverInfo);
+        return origSend({ ...msg, result: shaped }, options);
+      }
+    }
+    return origSend(msg, options);
   };
   return transport;
 }
@@ -36411,13 +36881,15 @@ function formatUser(user) {
   if (user.protected) parts.push("*This account is protected.*");
   return parts.join("\n");
 }
+var SERVER_INFO = {
+  name: "x-scraper",
+  version: VERSION,
+  icons: [{ "src": "https://x-scraper.moukaeritai.work/icons/icon-512.png?v=ec42466d96d1", "mimeType": "image/png", "sizes": ["512x512"] }, { "src": "https://x-scraper.moukaeritai.work/favicon.svg?v=ec42466d96d1", "mimeType": "image/svg+xml", "sizes": ["any"] }]
+};
 function createServer() {
-  const server = new McpServer({
-    name: "x-scraper",
-    version: VERSION,
-    icons: [{ "src": "https://x-scraper.moukaeritai.work/icons/icon-512.png?v=ec42466d96d1", "mimeType": "image/png", "sizes": ["512x512"] }, { "src": "https://x-scraper.moukaeritai.work/favicon.svg?v=ec42466d96d1", "mimeType": "image/svg+xml", "sizes": ["any"] }]
-  });
+  const server = new McpServer(SERVER_INFO);
   registerTools(server);
+  registerDiscoverHandler(server, { serverInfo: SERVER_INFO });
   return server;
 }
 function registerTools(server) {
@@ -37493,14 +37965,18 @@ async function main() {
           return;
         }
         if (req.url === "/mcp" || req.url?.startsWith("/mcp?")) {
-          const start = import_node_perf_hooks3.performance.now();
-          const client = getClientIp(req);
-          const mcpServer = createServer();
-          const httpTransport = new StreamableHTTPServerTransport({
-            sessionIdGenerator: void 0
-          });
           if (req.method === "POST") {
-            const { parsed } = await readJsonBody(req);
+            const { raw, parsed } = await readJsonBody(req);
+            if (shouldHandleModernHttp(req, parsed)) {
+              await handleModernHttpPost(req, res, raw, parsed, createServer, { serverInfo: SERVER_INFO });
+              return;
+            }
+            const start2 = import_node_perf_hooks4.performance.now();
+            const client2 = getClientIp(req);
+            const mcpServer2 = createServer();
+            const httpTransport2 = new StreamableHTTPServerTransport({
+              sessionIdGenerator: void 0
+            });
             const batch = Array.isArray(parsed) ? parsed : [parsed];
             const infos = batch.filter((m) => m !== void 0).map(describeMessage);
             if (infos.length === 0) {
@@ -37512,7 +37988,7 @@ async function main() {
             const logOutcome = () => {
               if (logged) return;
               logged = true;
-              const elapsedMs = Math.round(import_node_perf_hooks3.performance.now() - start);
+              const elapsedMs = Math.round(import_node_perf_hooks4.performance.now() - start2);
               const outcomes = scanResponsesDetailed(capture.getCapturedText(), wantedIds);
               for (const info of infos) {
                 const analysis = outcomes.get(info.id);
@@ -37526,7 +38002,7 @@ async function main() {
                     http: res.statusCode,
                     outcome,
                     ms: elapsedMs,
-                    client
+                    client: client2
                   };
                   if (analysis?.cache) logData.cache = analysis.cache;
                   if (analysis?.error) logData.error = analysis.error;
@@ -37537,22 +38013,35 @@ async function main() {
             };
             res.on("finish", logOutcome);
             res.on("close", logOutcome);
-            await mcpServer.connect(httpTransport);
-            await httpTransport.handleRequest(req, res, parsed);
+            await mcpServer2.connect(httpTransport2);
+            await httpTransport2.handleRequest(req, res, parsed);
             res.on("close", () => {
-              httpTransport.close().catch(() => {
+              httpTransport2.close().catch(() => {
               });
-              mcpServer.close().catch(() => {
+              mcpServer2.close().catch(() => {
               });
             });
             return;
           }
+          const protoHeader = req.headers[MCP_PROTOCOL_VERSION_HEADER];
+          const protoValue = Array.isArray(protoHeader) ? protoHeader[0] : protoHeader;
+          if (protoValue !== void 0 && !LEGACY_PROTOCOL_VERSIONS.has(protoValue)) {
+            res.writeHead(405, { Allow: "POST" });
+            res.end();
+            return;
+          }
+          const start = import_node_perf_hooks4.performance.now();
+          const client = getClientIp(req);
+          const mcpServer = createServer();
+          const httpTransport = new StreamableHTTPServerTransport({
+            sessionIdGenerator: void 0
+          });
           if (req.method === "GET") {
             let logged = false;
             const logOutcome = () => {
               if (logged) return;
               logged = true;
-              const elapsedMs = Math.round(import_node_perf_hooks3.performance.now() - start);
+              const elapsedMs = Math.round(import_node_perf_hooks4.performance.now() - start);
               const isQuiet = process.env.MCP_LOG_QUIET === "1";
               const isError = res.statusCode >= 400;
               if (!isQuiet || isError) {
@@ -37598,7 +38087,8 @@ async function main() {
   }
   const server = createServer();
   const rawStdioTransport = new StdioServerTransport();
-  const stdioTransport = wrapTransportWithLogging(rawStdioTransport, { clientName: "stdio" });
+  const loggedStdioTransport = wrapTransportWithLogging(rawStdioTransport, { clientName: "stdio" });
+  const stdioTransport = wrapTransportWithModernProtocol(loggedStdioTransport, { serverInfo: SERVER_INFO });
   await server.connect(stdioTransport);
   console.error(`X-Scraper MCP server ${VERSION} running on stdio; SQLite cache ${cache.enabled ? cache.path : "unavailable"}; no expiry`);
 }
