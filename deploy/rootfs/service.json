@@ -1,0 +1,18 @@
+{
+  "name": "x-scraper",
+  "unit": "x-scraper-mcp-http.service",
+  "command": [
+    "@HOME@/.local/bin/node",
+    "@APP@/dist/index.js",
+    "--transport",
+    "streamable-http",
+    "--port",
+    "8782"
+  ],
+  "health": "http://127.0.0.1:8782/healthz",
+  "build": "deploy/rootfs/build.sh",
+  "web": "@APP@/web",
+  "stdio_profile": "x-scraper",
+  "stdio_pattern": "(?<= )/(?:[^\"\\s]+/)?dist/index\\.js(?=\"?[ \\t]*$)",
+  "stdio_entry": "@APP@/dist/index.js"
+}
