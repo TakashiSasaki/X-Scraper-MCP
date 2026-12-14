@@ -233,6 +233,9 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.equal(typeof (resConvAlias.structuredContent as any).returned_count, "number");
     assert.equal(typeof (resConvAlias.structuredContent as any).total_count, "number");
     assert.equal(typeof (resConvAlias.structuredContent as any).truncated, "boolean");
+    assert.equal(typeof (resConvAlias.structuredContent as any).author_post_count, "number");
+    assert.equal(typeof (resConvAlias.structuredContent as any).reply_returned_count, "number");
+    assert.equal(typeof (resConvAlias.structuredContent as any).reply_total_count, "number");
     const resConvEmptyPrimary = await client.callTool({ name: "read_conversation", arguments: { url: "", tweet_id: "10" } });
     assert.equal(Boolean(resConvEmptyPrimary.isError), false);
 

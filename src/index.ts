@@ -631,9 +631,12 @@ function buildStructuredMeta(
     total_count: number;
     truncated?: boolean;
     has_media?: boolean;
+    author_post_count?: number;
+    reply_returned_count?: number;
+    reply_total_count?: number;
   }
 ): Record<string, unknown> {
-  return {
+  const out: Record<string, unknown> = {
     retrieved_at: cache ? new Date(cache.fetchedAt).toISOString() : new Date().toISOString(),
     cache_status: cache?.cached ? "HIT" : "MISS",
     returned_count: opts.returned_count,
@@ -641,6 +644,10 @@ function buildStructuredMeta(
     truncated: opts.truncated ?? opts.returned_count < opts.total_count,
     has_media: opts.has_media ?? false,
   };
+  if (opts.author_post_count !== undefined) out.author_post_count = opts.author_post_count;
+  if (opts.reply_returned_count !== undefined) out.reply_returned_count = opts.reply_returned_count;
+  if (opts.reply_total_count !== undefined) out.reply_total_count = opts.reply_total_count;
+  return out;
 }
 
 // ── read_tweet ─────────────────────────────────────────────────────────────
@@ -1169,12 +1176,12 @@ server.tool(
           if (replyInfo.statusId) {
             const parentLabel = tweetLabelMap.get(replyInfo.statusId);
             if (parentLabel) {
-              parentRef = `*In reply to ${parentLabel}* · `;
+              parentRef = `In reply to ${parentLabel} · `;
             } else if (replyInfo.screenName) {
-              parentRef = `*In reply to @${replyInfo.screenName}* · `;
+              parentRef = `In reply to @${replyInfo.screenName} · `;
             }
           } else if (replyInfo.screenName) {
-            parentRef = `*In reply to @${replyInfo.screenName}* · `;
+            parentRef = `In reply to @${replyInfo.screenName} · `;
           }
 
           const stats = [
@@ -1233,6 +1240,9 @@ server.tool(
           total_count: communityReplies.length,
           truncated: include_replies && communityReplies.length > displayedRepliesCount,
           has_media: authorPosts.some(tweetHasMedia) || (include_replies && communityReplies.some(tweetHasMedia)),
+          author_post_count: authorPosts.length,
+          reply_returned_count: displayedRepliesCount,
+          reply_total_count: communityReplies.length,
         }),
       };
     } catch (err) {
@@ -1891,6 +1901,7 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
         return { type: "image", data: buf.toString("base64"), mimeType };
       };
 
+      const lowConfidence = typeof confidence === "number" && confidence < 60;
       if (!trimmedText) {
         const content: Array<
           | { type: "text"; text: string }
@@ -1905,7 +1916,16 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
           const img = resolveInlineImage(imageInput);
           if (img) content.push(img);
         }
-        return { content };
+        return {
+          content,
+          structuredContent: {
+            source: sourceInfo,
+            lang,
+            confidence: confidence ?? null,
+            low_confidence: true,
+            characters: 0,
+          },
+        };
       }
 
       const lines: string[] = [];
@@ -1915,6 +1935,12 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
       lines.push(`**Language:** ${lang}`);
       lines.push(`**Confidence:** ${confidence?.toFixed(1) ?? "N/A"}%`);
       lines.push(`**Characters:** ${trimmedText.length}`);
+      if (lowConfidence) {
+        lines.push("");
+        lines.push(
+          `> **Low OCR Confidence (${confidence.toFixed(1)}%):** Dense UI screenshots or small text may be misread. Try \`lang="jpn+eng"\` (or \`"eng"\`) and inspect the attached inline image directly (\`include_image=true\`).`
+        );
+      }
       lines.push("");
       lines.push("### Extracted Text");
       lines.push("");
@@ -1922,8 +1948,24 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
       lines.push(trimmedText);
       lines.push("```");
 
+      const content: Array<
+        | { type: "text"; text: string }
+        | { type: "image"; data: string; mimeType: string }
+      > = [{ type: "text" as const, text: lines.join("\n") }];
+      if (include_image) {
+        const img = resolveInlineImage(imageInput);
+        if (img) content.push(img);
+      }
+
       return {
-        content: [{ type: "text" as const, text: lines.join("\n") }],
+        content,
+        structuredContent: {
+          source: sourceInfo,
+          lang,
+          confidence: confidence ?? null,
+          low_confidence: lowConfidence,
+          characters: trimmedText.length,
+        },
       };
     } catch (err) {
       return {
