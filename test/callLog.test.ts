@@ -144,6 +144,7 @@ test("HTTP transport: handles HEAD /mcp probe and logs POST requests to stderr",
   const port = 18780 + Math.floor(Math.random() * 500);
 
   const proc = spawn(process.execPath, [join(root, "dist/index.js"), "--transport", "streamable-http", "--port", String(port)], {
+    env: { ...process.env, MCP_LOG_QUIET: "0" },
     stdio: ["ignore", "ignore", "pipe"],
   });
 

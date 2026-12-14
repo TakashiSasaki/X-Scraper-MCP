@@ -36368,6 +36368,9 @@ function serverVersion() {
   const root = (0, import_node_path2.resolve)((0, import_node_path2.dirname)(process.argv[1]), "..");
   const { version: version2 } = JSON.parse((0, import_node_fs2.readFileSync)((0, import_node_path2.join)(root, "package.json"), "utf8"));
   const base = version2.split("+")[0];
+  const revisionFile = (0, import_node_path2.join)(root, "rootfs-revision.txt");
+  const installedRevision = (0, import_node_fs2.existsSync)(revisionFile) ? (0, import_node_fs2.readFileSync)(revisionFile, "utf8").trim() : "";
+  if (/^[a-f0-9]{7,40}$/.test(installedRevision)) return `${base}+local.${installedRevision}`;
   try {
     const git = (...args) => (0, import_node_child_process.execFileSync)("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
     if ((0, import_node_fs2.realpathSync)(git("rev-parse", "--show-toplevel")) !== (0, import_node_fs2.realpathSync)(root)) throw new Error("Not a source checkout");
@@ -36898,6 +36901,28 @@ function registerTools(server) {
     destructiveHint: false,
     openWorldHint: true
   };
+  function firstNonEmpty(...values) {
+    for (const v of values) {
+      if (typeof v === "string" && v.trim() !== "") {
+        return v.trim();
+      }
+    }
+    return void 0;
+  }
+  function tweetHasMedia(tweet) {
+    if (!tweet?.media) return false;
+    return (tweet.media.photos?.length ?? 0) + (tweet.media.videos?.length ?? 0) > 0;
+  }
+  function buildStructuredMeta(cache2, opts) {
+    return {
+      retrieved_at: cache2 ? new Date(cache2.fetchedAt).toISOString() : (/* @__PURE__ */ new Date()).toISOString(),
+      cache_status: cache2?.cached ? "HIT" : "MISS",
+      returned_count: opts.returned_count,
+      total_count: opts.total_count,
+      truncated: opts.truncated ?? opts.returned_count < opts.total_count,
+      has_media: opts.has_media ?? false
+    };
+  }
   server.tool(
     "read_tweet",
     "Fetch and display a single X/Twitter post. Accepts any URL format (x.com, twitter.com) or just a tweet ID. Post data is saved without expiry; set refresh=true for current data.",
@@ -36911,7 +36936,7 @@ function registerTools(server) {
     },
     READ_ONLY,
     async ({ url: url2, url_or_id, tweet_id, id, refresh, include_media }) => {
-      const targetUrl = url2 ?? url_or_id ?? tweet_id ?? id;
+      const targetUrl = firstNonEmpty(url2, url_or_id, tweet_id, id);
       if (!targetUrl) {
         return {
           content: [{ type: "text", text: "Please provide an X/Twitter post URL or tweet ID via 'url'." }],
@@ -36940,7 +36965,15 @@ function registerTools(server) {
           const images = await fetchImagesForTweets([data.tweet], 4);
           content.push(...images);
         }
-        return { content };
+        return {
+          content,
+          structuredContent: buildStructuredMeta(data.cache, {
+            returned_count: 1,
+            total_count: 1,
+            truncated: false,
+            has_media: tweetHasMedia(data.tweet)
+          })
+        };
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error fetching tweet: ${err}` }],
@@ -36970,7 +37003,7 @@ Use include_media=true to return inline image blocks for photos and video thumbn
     },
     READ_ONLY,
     async ({ urls, url: url2, max_tweets, include_media, refresh }) => {
-      const targetUrls = urls ?? url2;
+      const targetUrls = firstNonEmpty(urls, url2);
       if (!targetUrls) {
         return {
           content: [{ type: "text", text: "Please provide one or more tweet URLs or IDs via 'urls'." }],
@@ -37086,7 +37119,15 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
             const imgs = await fetchImagesForTweets([tweet], 4);
             singleContent.push(...imgs);
           }
-          return { content: singleContent };
+          return {
+            content: singleContent,
+            structuredContent: buildStructuredMeta(tweet.cache, {
+              returned_count: 1,
+              total_count: 1,
+              truncated: false,
+              has_media: tweetHasMedia(tweet)
+            })
+          };
         }
         const parts = [];
         parts.push(`# Thread by @${authorScreenName} (${threadTweets.length} tweets)`);
@@ -37114,7 +37155,15 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           const images = await fetchImagesForTweets(threadTweets, 8);
           content.push(...images);
         }
-        return { content };
+        return {
+          content,
+          structuredContent: buildStructuredMeta(threadTweets[0]?.cache, {
+            returned_count: threadTweets.length,
+            total_count: threadTweets.length,
+            truncated: false,
+            has_media: threadTweets.some(tweetHasMedia)
+          })
+        };
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error unrolling thread: ${err}` }],
@@ -37134,7 +37183,7 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
     },
     READ_ONLY,
     async ({ user, username, handle, refresh }) => {
-      const targetUser = user ?? username ?? handle;
+      const targetUser = firstNonEmpty(user, username, handle);
       if (!targetUser) {
         return {
           content: [{ type: "text", text: "Please provide a user profile URL, handle, or username via 'user'." }],
@@ -37157,7 +37206,13 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           };
         }
         return {
-          content: [{ type: "text", text: formatUser(data.user) + formatCacheInfo(data.cache) }]
+          content: [{ type: "text", text: formatUser(data.user) + formatCacheInfo(data.cache) }],
+          structuredContent: buildStructuredMeta(data.cache, {
+            returned_count: 1,
+            total_count: 1,
+            truncated: false,
+            has_media: false
+          })
         };
       } catch (err) {
         return {
@@ -37180,7 +37235,7 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
     },
     READ_ONLY,
     async ({ user, username, handle, count, include_media, refresh }) => {
-      const targetUser = user ?? username ?? handle;
+      const targetUser = firstNonEmpty(user, username, handle);
       if (!targetUser) {
         return {
           content: [{ type: "text", text: "Please provide a username, handle, or profile URL via 'user'." }],
@@ -37225,7 +37280,15 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           const images = await fetchImagesForTweets(data.results, 6);
           content.push(...images);
         }
-        return { content };
+        return {
+          content,
+          structuredContent: buildStructuredMeta(data.cache, {
+            returned_count: data.results.length,
+            total_count: data.results.length,
+            truncated: false,
+            has_media: data.results.some(tweetHasMedia)
+          })
+        };
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error fetching timeline for @${resolvedUsername}: ${err}` }],
@@ -37249,7 +37312,7 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
     },
     READ_ONLY,
     async ({ url: url2, url_or_id, tweet_id, id, include_replies, max_replies, include_media, refresh }) => {
-      const targetUrl = url2 ?? url_or_id ?? tweet_id ?? id;
+      const targetUrl = firstNonEmpty(url2, url_or_id, tweet_id, id);
       if (!targetUrl) {
         return {
           content: [{ type: "text", text: "Please provide an X/Twitter post URL or tweet ID via 'url'." }],
@@ -37291,9 +37354,11 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           parts.push("---");
           parts.push("");
         }
+        let displayedRepliesCount = 0;
         if (include_replies && communityReplies.length > 0) {
           const safeMaxReplies = Math.min(Math.max(1, max_replies), 100);
           const displayedReplies = communityReplies.slice(0, safeMaxReplies);
+          displayedRepliesCount = displayedReplies.length;
           parts.push(`## Top Replies (${communityReplies.length})`);
           parts.push("");
           for (let i = 0; i < displayedReplies.length; i++) {
@@ -37353,7 +37418,15 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
           const images = await fetchImagesForTweets(allTweets, 8);
           content.push(...images);
         }
-        return { content };
+        return {
+          content,
+          structuredContent: buildStructuredMeta(data.cache, {
+            returned_count: displayedRepliesCount,
+            total_count: communityReplies.length,
+            truncated: include_replies && communityReplies.length > displayedRepliesCount,
+            has_media: authorPosts.some(tweetHasMedia) || include_replies && communityReplies.some(tweetHasMedia)
+          })
+        };
       } catch (err) {
         return {
           content: [{ type: "text", text: `Error fetching conversation: ${err}` }],
@@ -37395,7 +37468,13 @@ ${formatTweet(tweet)}${hint}${formatCacheInfo(tweet.cache)}`
         }
         lines.push(formatCacheInfo(data.cache));
         return {
-          content: [{ type: "text", text: lines.join("\n") }]
+          content: [{ type: "text", text: lines.join("\n") }],
+          structuredContent: buildStructuredMeta(data.cache, {
+            returned_count: data.trends.length,
+            total_count: data.trends.length,
+            truncated: false,
+            has_media: false
+          })
         };
       } catch (err) {
         return {
@@ -37439,7 +37518,7 @@ Set include_thread=true to download or inspect media across all tweets in the th
     },
     READ_ONLY,
     async ({ url: url2, url_or_id, tweet_id, id, media_url, output_dir, media_type, refresh, inline_images, include_thread }) => {
-      const targetUrl = url2 ?? url_or_id ?? tweet_id ?? id ?? media_url;
+      const targetUrl = firstNonEmpty(url2, url_or_id, tweet_id, id, media_url);
       if (!targetUrl) {
         return {
           content: [{ type: "text", text: "Please provide a tweet URL, tweet ID, or direct media URL via 'url'." }],
@@ -37760,7 +37839,7 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
     },
     READ_ONLY,
     async ({ image, image_path, image_url, url: url2, photo_index, lang, include_image }) => {
-      const targetImage = image ?? image_path ?? image_url ?? url2;
+      const targetImage = firstNonEmpty(image, image_path, image_url, url2);
       if (!targetImage) {
         return {
           content: [{ type: "text", text: "Please provide an image target via 'image', 'image_path', 'image_url', or 'url'." }],

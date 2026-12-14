@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 source=$(cd "$(dirname "$0")/../.." && pwd)
-driver=${ARM_ROOTFS_DRIVER:-/data/crawl4ai-mcp/main/deploy/rootfs/service.py}
+driver=${ARM_ROOTFS_DRIVER:-/data/crawl4ai/codex/local-enhancements/integrations/mcp/deploy/rootfs/service.py}
 case "${1:-}" in
     stage) shift; exec "$driver" stage "$source" deploy/rootfs "$@" ;;
     activate) exec "$driver" "$@" ;;

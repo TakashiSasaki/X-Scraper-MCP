@@ -187,12 +187,23 @@ for (const artifact of ["index.js", "index.cjs"]) {
     const resAliasTweet1 = await client.callTool({ name: "read_tweet", arguments: { url_or_id: "10" } });
     assert.equal(Boolean(resAliasTweet1.isError), false);
     assert.match((resAliasTweet1.content[0] as any).text, /post 10/);
+    assert.ok(resAliasTweet1.structuredContent);
+    assert.equal((resAliasTweet1.structuredContent as any).cache_status, "HIT");
+    assert.equal((resAliasTweet1.structuredContent as any).returned_count, 1);
+    assert.equal((resAliasTweet1.structuredContent as any).total_count, 1);
+    assert.equal((resAliasTweet1.structuredContent as any).truncated, false);
+    assert.equal(typeof (resAliasTweet1.structuredContent as any).retrieved_at, "string");
 
     const resAliasTweet2 = await client.callTool({ name: "read_tweet", arguments: { tweet_id: "10" } });
     assert.equal(Boolean(resAliasTweet2.isError), false);
 
     const resAliasTweet3 = await client.callTool({ name: "read_tweet", arguments: { id: "10" } });
     assert.equal(Boolean(resAliasTweet3.isError), false);
+
+    // Empty/whitespace primary parameter falls back to non-empty alias
+    const resEmptyPrimaryTweet = await client.callTool({ name: "read_tweet", arguments: { url: "  ", tweet_id: "10" } });
+    assert.equal(Boolean(resEmptyPrimaryTweet.isError), false);
+    assert.match((resEmptyPrimaryTweet.content[0] as any).text, /post 10/);
 
     // Flexible URL formats
     const resMobileTweet = await client.callTool({ name: "read_tweet", arguments: { url: "https://mobile.twitter.com/alice/status/10?s=20" } });
@@ -218,6 +229,12 @@ for (const artifact of ["index.js", "index.cjs"]) {
     // Conversation alias
     const resConvAlias = await client.callTool({ name: "read_conversation", arguments: { url_or_id: "10" } });
     assert.equal(Boolean(resConvAlias.isError), false);
+    assert.ok(resConvAlias.structuredContent);
+    assert.equal(typeof (resConvAlias.structuredContent as any).returned_count, "number");
+    assert.equal(typeof (resConvAlias.structuredContent as any).total_count, "number");
+    assert.equal(typeof (resConvAlias.structuredContent as any).truncated, "boolean");
+    const resConvEmptyPrimary = await client.callTool({ name: "read_conversation", arguments: { url: "", tweet_id: "10" } });
+    assert.equal(Boolean(resConvEmptyPrimary.isError), false);
 
     // OCR alias
     const resOcrAlias = await client.callTool({ name: "analyze_media", arguments: { image_url: "12", photo_index: 0 } });
