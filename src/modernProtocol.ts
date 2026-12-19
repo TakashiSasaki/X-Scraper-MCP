@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { performance } from "node:perf_hooks";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { Implementation, JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import type { Implementation, JSONRPCMessage, ServerCapabilities } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { attachResponseCapture, describeMessage, getClientIp, scanResponsesDetailed } from "./callLog.js";
 
@@ -85,11 +85,26 @@ const B64_SENTINEL_RE = /^=\?base64\?(?<payload>.*)\?=$/;
 export interface ModernServerMetadata {
   serverInfo: Implementation;
   instructions?: string;
-  capabilities?: Record<string, unknown>;
+  /** Capability values that explicitly override SDK-inferred capabilities. */
+  capabilities?: ServerCapabilities;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function mergeCapabilityOverrides(
+  base: ServerCapabilities,
+  overrides: ServerCapabilities
+): ServerCapabilities {
+  const merged: Record<string, unknown> = { ...base };
+  for (const [key, override] of Object.entries(overrides as Record<string, unknown>)) {
+    const existing = merged[key];
+    merged[key] = isPlainObject(existing) && isPlainObject(override)
+      ? { ...existing, ...override }
+      : override;
+  }
+  return merged as ServerCapabilities;
 }
 
 /**
@@ -159,12 +174,19 @@ export function shapeModernResult(
  * Register the `server/discover` request handler on an `McpServer` instance.
  */
 export function registerDiscoverHandler(mcpServer: McpServer, meta: ModernServerMetadata): void {
+  const rawServer = mcpServer.server as unknown as { getCapabilities?: () => ServerCapabilities };
+  const inferredCapabilities =
+    typeof rawServer.getCapabilities === "function" ? rawServer.getCapabilities() : {};
+  // The SDK automatically sets tools.listChanged=true when tools are registered,
+  // but this server has no subscriptions/listen handler. Disable that inferred
+  // capability by default; callers may explicitly override it.
+  const defaultedCapabilities = mergeCapabilityOverrides(inferredCapabilities, { tools: { listChanged: false } });
+  const capabilities = meta.capabilities === undefined
+    ? defaultedCapabilities
+    : mergeCapabilityOverrides(defaultedCapabilities, meta.capabilities);
+  mcpServer.server.registerCapabilities(capabilities);
+
   mcpServer.server.setRequestHandler(DiscoverRequestSchema as any, async () => {
-    const rawServer = mcpServer.server as unknown as { getCapabilities?: () => Record<string, unknown> };
-    const capabilities =
-      typeof rawServer.getCapabilities === "function"
-        ? rawServer.getCapabilities()
-        : (meta.capabilities ?? {});
     const result: Record<string, unknown> = {
       supportedVersions: [...MODERN_PROTOCOL_VERSIONS],
       capabilities,

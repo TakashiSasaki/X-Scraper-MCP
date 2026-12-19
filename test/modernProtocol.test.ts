@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
-import type { JSONRPCMessage } from "@modelcontextprotocol/sdk/types.js";
+import type { JSONRPCMessage, ServerCapabilities } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
 import { readJsonBody, wrapTransportWithLogging } from "../src/callLog.js";
 import {
@@ -33,7 +33,10 @@ const TEST_SERVER_INFO = {
   version: "1.0.0+test",
 };
 
-function createTestMcpServer(): McpServer {
+function createTestMcpServer(
+  capabilities?: ServerCapabilities,
+  additionalCapabilities?: ServerCapabilities
+): McpServer {
   const server = new McpServer(TEST_SERVER_INFO);
   server.tool(
     "echo",
@@ -43,8 +46,13 @@ function createTestMcpServer(): McpServer {
       content: [{ type: "text" as const, text }],
     })
   );
-  registerDiscoverHandler(server, { serverInfo: TEST_SERVER_INFO });
+  if (additionalCapabilities) server.server.registerCapabilities(additionalCapabilities);
+  registerDiscoverHandler(server, { serverInfo: TEST_SERVER_INFO, capabilities });
   return server;
+}
+
+function getServerCapabilities(server: McpServer): ServerCapabilities {
+  return (server.server as unknown as { getCapabilities: () => ServerCapabilities }).getCapabilities();
 }
 
 function postRaw(
@@ -83,6 +91,26 @@ function postRaw(
   });
 }
 
+test("static tool catalog disables list-change notifications by default", () => {
+  const server = createTestMcpServer(undefined, { resources: { subscribe: true } });
+  const capabilities = getServerCapabilities(server);
+  assert.equal(capabilities.tools?.listChanged, false);
+  assert.equal(capabilities.resources?.subscribe, true);
+});
+
+test("unrelated capability overrides preserve the static tool notification default", () => {
+  const server = createTestMcpServer({ prompts: { listChanged: true } }, { resources: { subscribe: true } });
+  const capabilities = getServerCapabilities(server);
+  assert.equal(capabilities.tools?.listChanged, false);
+  assert.equal(capabilities.prompts?.listChanged, true);
+  assert.equal(capabilities.resources?.subscribe, true);
+});
+
+test("explicit tools.listChanged override can enable subscriptions when supported", () => {
+  const server = createTestMcpServer({ tools: { listChanged: true } });
+  assert.equal(getServerCapabilities(server).tools?.listChanged, true);
+});
+
 test("decodeHeaderValue handles plain strings and base64 sentinels", () => {
   assert.equal(decodeHeaderValue(undefined), undefined);
   assert.equal(decodeHeaderValue("read_tweet"), "read_tweet");
@@ -109,7 +137,7 @@ test("handleModernHttpPost supports server/discover, tools/list, tools/call, and
   const httpServer = createHttpServer(async (req, res) => {
     const { raw, parsed } = await readJsonBody(req);
     assert.equal(shouldHandleModernHttp(req, parsed), true);
-    await handleModernHttpPost(req, res, raw, parsed, createTestMcpServer, {
+    await handleModernHttpPost(req, res, raw, parsed, () => createTestMcpServer({ tools: { listChanged: false } }), {
       serverInfo: TEST_SERVER_INFO,
     });
   });
@@ -143,6 +171,7 @@ test("handleModernHttpPost supports server/discover, tools/list, tools/call, and
   assert.equal(discoverJson.result.ttlMs, 0);
   assert.equal(discoverJson.result.cacheScope, "private");
   assert.ok(discoverJson.result.capabilities.tools);
+  assert.equal(discoverJson.result.capabilities.tools.listChanged, false);
   assert.deepEqual(discoverJson.result._meta[SERVER_INFO_META_KEY], TEST_SERVER_INFO);
 
   // 2. tools/list
@@ -405,6 +434,7 @@ test("built HTTP server handles both 2026-07-28 and legacy 2025-11-25 requests",
   const discoverJson = JSON.parse(discoverRes.body);
   assert.deepEqual(discoverJson.result.supportedVersions, ["2026-07-28"]);
   assert.equal(discoverJson.result.resultType, "complete");
+  assert.equal(discoverJson.result.capabilities.tools.listChanged, false);
   assert.match(discoverJson.result._meta[SERVER_INFO_META_KEY].version, /^1\.0\.0\+local\./);
 
   // Legacy 2025-11-25 initialize still works via StreamableHTTPServerTransport
@@ -426,4 +456,8 @@ test("built HTTP server handles both 2026-07-28 and legacy 2025-11-25 requests",
   );
   assert.equal(legacyRes.status, 200);
   assert.match(legacyRes.body, /"protocolVersion":"2025-11-25"/);
+  const legacyData = legacyRes.body.split(/\r?\n/).find((line) => line.startsWith("data:"));
+  assert.ok(legacyData);
+  const legacyJson = JSON.parse(legacyData.slice(5).trim());
+  assert.equal(legacyJson.result.capabilities.tools.listChanged, false);
 });
