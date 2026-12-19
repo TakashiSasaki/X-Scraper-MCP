@@ -4,7 +4,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { Implementation, JSONRPCMessage, ServerCapabilities } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import { attachResponseCapture, describeMessage, getClientIp, scanResponsesDetailed } from "./callLog.js";
+import { attachResponseCapture, describeMessage, scanResponsesDetailed } from "./callLog.js";
 
 export const MODERN_PROTOCOL_VERSIONS = ["2026-07-28"] as const;
 export const LATEST_MODERN_PROTOCOL_VERSION = "2026-07-28";
@@ -391,7 +391,6 @@ function classifyInboundHttpRequest(
 
 function logModernCall(
   start: number,
-  client: string,
   req: Record<string, unknown> | undefined,
   res: ServerResponse,
   responseBody: string
@@ -408,9 +407,12 @@ function logModernCall(
         http: res.statusCode,
         outcome: isError ? "http_error" : "accepted",
         ms: elapsedMs,
-        client,
+        transport: "http",
       };
-      if (isError) logData.error = `HTTP ${res.statusCode} ${res.statusMessage || ""}`.trim();
+      if (isError) {
+        logData.error_code = "http_error";
+        logData.error_reason = "http_status";
+      }
       console.error(`mcp_call ${JSON.stringify(logData)}`);
     }
     return;
@@ -429,11 +431,15 @@ function logModernCall(
       http: res.statusCode,
       outcome,
       ms: elapsedMs,
-      client,
+      transport: "http",
     };
     if (analysis?.cache) logData.cache = analysis.cache;
-    if (analysis?.error) logData.error = analysis.error;
-    else if (res.statusCode >= 400) logData.error = `HTTP ${res.statusCode} ${res.statusMessage || ""}`.trim();
+    if (analysis?.error_code !== undefined) logData.error_code = analysis.error_code;
+    if (analysis?.error_reason) logData.error_reason = analysis.error_reason;
+    if (res.statusCode >= 400) {
+      logData.error_code ??= "http_error";
+      logData.error_reason ??= "http_status";
+    }
     console.error(`mcp_call ${JSON.stringify(logData)}`);
   }
 }
@@ -450,7 +456,6 @@ export async function handleModernHttpPost(
   meta: ModernServerMetadata
 ): Promise<void> {
   const start = performance.now();
-  const client = getClientIp(req);
   const capture = attachResponseCapture(res);
 
   let logged = false;
@@ -458,7 +463,7 @@ export async function handleModernHttpPost(
   const emitLog = () => {
     if (logged) return;
     logged = true;
-    logModernCall(start, client, reqObj, res, capture.getCapturedText());
+    logModernCall(start, reqObj, res, capture.getCapturedText());
   };
   res.on("finish", emitLog);
   res.on("close", emitLog);

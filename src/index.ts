@@ -13,7 +13,7 @@ import Tesseract from "tesseract.js";
 import { FxTwitterClient } from "./api.js";
 import { SqliteCache, formatCacheInfo, type CacheInfo } from "./cache.js";
 import { performance } from "node:perf_hooks";
-import { attachResponseCapture, describeMessage, getClientIp, readJsonBody, scanResponses, scanResponsesDetailed, wrapTransportWithLogging } from "./callLog.js";
+import { attachResponseCapture, describeMessage, readJsonBody, sanitizeErrorMessage, scanResponses, scanResponsesDetailed, wrapTransportWithLogging } from "./callLog.js";
 import { handleModernHttpPost, LEGACY_PROTOCOL_VERSIONS, MCP_PROTOCOL_VERSION_HEADER, registerDiscoverHandler, shouldHandleModernHttp, wrapTransportWithModernProtocol } from "./modernProtocol.js";
 import { serverVersion } from "./version.js";
 import { readCacheStatistics } from "./cacheStats.js";
@@ -2045,7 +2045,6 @@ async function main() {
               return;
             }
             const start = performance.now();
-            const client = getClientIp(req);
             const mcpServer = createServer();
             const httpTransport = new StreamableHTTPServerTransport({
               sessionIdGenerator: undefined,
@@ -2082,11 +2081,15 @@ async function main() {
                     http: res.statusCode,
                     outcome,
                     ms: elapsedMs,
-                    client,
+                    transport: "http",
                   };
                   if (analysis?.cache) logData.cache = analysis.cache;
-                  if (analysis?.error) logData.error = analysis.error;
-                  else if (res.statusCode >= 400) logData.error = `HTTP ${res.statusCode} ${res.statusMessage || ""}`.trim();
+                  if (analysis?.error_code !== undefined) logData.error_code = analysis.error_code;
+                  if (analysis?.error_reason) logData.error_reason = analysis.error_reason;
+                  if (res.statusCode >= 400) {
+                    logData.error_code ??= "http_error";
+                    logData.error_reason ??= "http_status";
+                  }
                   console.error(`mcp_call ${JSON.stringify(logData)}`);
                 }
               }
@@ -2112,7 +2115,6 @@ async function main() {
           }
 
           const start = performance.now();
-          const client = getClientIp(req);
           const mcpServer = createServer();
           const httpTransport = new StreamableHTTPServerTransport({
             sessionIdGenerator: undefined,
@@ -2128,7 +2130,7 @@ async function main() {
               const isError = res.statusCode >= 400;
               if (!isQuiet || isError) {
                 console.error(
-                  `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, client })}`
+                  `mcp_call ${JSON.stringify({ method: "sse_connect", id: null, http: res.statusCode, outcome: "closed", ms: elapsedMs, transport: "http" })}`
                 );
               }
             };
@@ -2154,7 +2156,7 @@ async function main() {
         }
         res.writeHead(404, { "Content-Type": "text/plain" }).end("Not Found");
       } catch (err) {
-        console.error("HTTP error:", err);
+        console.error("HTTP error:", sanitizeErrorMessage(err));
         if (!res.headersSent) {
           res.writeHead(500, { "Content-Type": "application/json" }).end(JSON.stringify({ error: String(err) }));
         }
@@ -2176,13 +2178,13 @@ async function main() {
 }
 
 process.on("unhandledRejection", (reason) => {
-  console.error("unhandled_rejection", reason instanceof Error ? { message: reason.message, stack: reason.stack } : { reason: String(reason) });
+  console.error("unhandled_rejection", sanitizeErrorMessage(reason));
 });
 process.on("uncaughtException", (err) => {
-  console.error("uncaught_exception", { message: err.message, stack: err.stack });
+  console.error("uncaught_exception", sanitizeErrorMessage(err));
 });
 
 main().catch((err) => {
-  console.error("Fatal error:", err);
+  console.error("Fatal error:", sanitizeErrorMessage(err));
   process.exit(1);
 });

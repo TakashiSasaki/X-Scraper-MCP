@@ -4,12 +4,16 @@ import { performance } from "node:perf_hooks";
 
 export const MAX_BODY = 4 * 1024 * 1024;
 export const MAX_RESP_SCAN = 8 * 1024 * 1024;
+export const WEBMUX_CORRELATION_META_KEY = "webmux.moukaeritai.work/correlation_id";
+
+const CORRELATION_ID_PATTERN = /^[0-9a-f]{32}$/;
 
 export interface CallInfo {
   method: string;
   id?: unknown;
   tool?: string;
   arg_keys?: string[];
+  correlation_id?: string;
   [key: string]: unknown;
 }
 
@@ -28,6 +32,11 @@ export function describeMessage(msg: unknown): CallInfo {
   };
   const params = obj.params as Record<string, unknown> | undefined;
   if (obj.method === "tools/call" && params && typeof params === "object") {
+    const meta = params._meta as Record<string, unknown> | undefined;
+    const correlationID = meta?.[WEBMUX_CORRELATION_META_KEY];
+    if (typeof correlationID === "string" && CORRELATION_ID_PATTERN.test(correlationID)) {
+      info.correlation_id = correlationID;
+    }
     if (typeof params.name === "string") {
       info.tool = params.name;
     }
@@ -47,23 +56,92 @@ function escapeRegExp(str: string): string {
 
 export interface ResponseOutcome {
   outcome: "ok" | "tool_error" | "rpc_error";
-  error?: string;
+  error_code?: string | number;
+  error_reason?: string;
   cache?: "hit" | "miss";
 }
 
+type SafeErrorFields = Pick<ResponseOutcome, "error_code" | "error_reason">;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const SAFE_ERROR_CODE_NUMBERS = new Set([
+  -32700,
+  -32600,
+  -32601,
+  -32602,
+  -32603,
+  -32020,
+  -32021,
+  -32022,
+]);
+
+const SAFE_ERROR_CODE_STRINGS = new Set([
+  "rpc_error",
+  "tool_error",
+  "http_error",
+  "rate_limited",
+  "profile_unavailable",
+  "invalid_tweet_url",
+  "upstream_http_error",
+  "upstream_timeout",
+  "upstream_transport_error",
+]);
+
+const SAFE_ERROR_REASONS = new Set([
+  "rpc_error",
+  "unclassified",
+  "truncated_payload",
+  "cooldown_active",
+  "upstream_500",
+  "invalid_target",
+  "http_status",
+  "deadline_exceeded",
+  "request_failed",
+]);
+
+function safeErrorCode(value: unknown): string | number | undefined {
+  if (typeof value === "number" && SAFE_ERROR_CODE_NUMBERS.has(value)) return value;
+  if (typeof value === "string" && SAFE_ERROR_CODE_STRINGS.has(value)) return value;
+  return undefined;
+}
+
+function safeErrorToken(value: unknown): string | undefined {
+  return typeof value === "string" && SAFE_ERROR_REASONS.has(value) ? value : undefined;
+}
+
+function safeErrorFields(source: unknown, fallbackCode: string, fallbackReason: string): SafeErrorFields {
+  const candidates: Record<string, unknown>[] = [];
+  const add = (value: unknown) => {
+    if (isRecord(value) && !candidates.includes(value)) candidates.push(value);
+  };
+  add(source);
+  for (let index = 0; index < candidates.length; index++) {
+    const candidate = candidates[index];
+    for (const key of ["data", "structuredContent", "_meta", "meta", "error", "searxng.moukaeritai.work/error"]) {
+      add(candidate[key]);
+    }
+  }
+
+  let errorCode: string | number = fallbackCode;
+  let errorReason = fallbackReason;
+  for (const candidate of candidates) {
+    const code = safeErrorCode(candidate.code);
+    const reason = safeErrorToken(candidate.reason);
+    if (code !== undefined) errorCode = code;
+    if (reason !== undefined) errorReason = reason;
+  }
+  return { error_code: errorCode, error_reason: errorReason };
+}
+
 /**
- * Sanitizes an error message for privacy-preserving logs:
- * - Takes the first line up to maxChars (default: 160).
- * - Strips potential sensitive patterns (tokens, auth headers, api keys).
+ * Returns a non-sensitive placeholder instead of logging free-form error text.
  */
-export function sanitizeErrorMessage(text: unknown, maxChars = 160): string {
+export function sanitizeErrorMessage(text: unknown, _maxChars = 160): string {
   if (typeof text !== "string" || !text.trim()) return "Unknown error";
-  const firstLine = text.split(/\r?\n/)[0].trim();
-  const sanitized = firstLine
-    .replace(/(?:bearer\s+[A-Za-z0-9._~+/-]{8,}|[a-z0-9_.-]*(?:token|key|password|secret|auth)[=:\s]+[A-Za-z0-9._~+/-]{8,})/gi, "[REDACTED]")
-    .slice(0, maxChars)
-    .trim();
-  return sanitized || "Error";
+  return "Error details omitted";
 }
 
 /**
@@ -96,13 +174,9 @@ export function scanResponsesDetailed(
       for (const item of items) {
         if (!item || typeof item !== "object" || !wantedIds.has(item.id)) continue;
         if ("error" in item) {
-          const errMsg = typeof item.error === "object" && typeof item.error?.message === "string"
-            ? item.error.message
-            : `RPC error ${item.error?.code ?? ""}`;
-          out.set(item.id, { outcome: "rpc_error", error: sanitizeErrorMessage(errMsg) });
+          out.set(item.id, { outcome: "rpc_error", ...safeErrorFields(item.error, "rpc_error", "rpc_error") });
         } else if (item.result && typeof item.result === "object" && (item.result as Record<string, unknown>).isError) {
-          const firstText = (item.result as any).content?.find((c: any) => c.type === "text")?.text;
-          out.set(item.id, { outcome: "tool_error", error: sanitizeErrorMessage(firstText || "Tool execution failed") });
+          out.set(item.id, { outcome: "tool_error", ...safeErrorFields(item.result, "tool_error", "unclassified") });
         } else {
           let cache: "hit" | "miss" | undefined;
           const firstText = (item.result as any)?.content?.find((c: any) => c.type === "text")?.text;
@@ -122,10 +196,9 @@ export function scanResponsesDetailed(
         const idRegex = new RegExp(idPattern);
         if (idRegex.test(chunk)) {
           if (/"error"\s*:/.test(chunk)) {
-            out.set(id, { outcome: "rpc_error", error: "RPC error (truncated payload)" });
+            out.set(id, { outcome: "rpc_error", error_code: "rpc_error", error_reason: "truncated_payload" });
           } else if (/"isError"\s*:\s*true/.test(chunk)) {
-            const matchText = chunk.match(/"text"\s*:\s*"([^"\\]{1,160})"/);
-            out.set(id, { outcome: "tool_error", error: sanitizeErrorMessage(matchText ? matchText[1] : "Tool execution failed") });
+            out.set(id, { outcome: "tool_error", error_code: "tool_error", error_reason: "truncated_payload" });
           } else if (/"result"\s*:/.test(chunk)) {
             let cache: "hit" | "miss" | undefined;
             if (chunk.includes("(saved response)")) cache = "hit";
@@ -144,10 +217,9 @@ export function scanResponsesDetailed(
     const idRegex = new RegExp(idPattern);
     if (idRegex.test(text)) {
       if (/"error"\s*:/.test(text)) {
-        out.set(id, { outcome: "rpc_error", error: "RPC error" });
+        out.set(id, { outcome: "rpc_error", error_code: "rpc_error", error_reason: "truncated_payload" });
       } else if (/"isError"\s*:\s*true/.test(text)) {
-        const matchText = text.match(/"text"\s*:\s*"([^"\\]{1,160})"/);
-        out.set(id, { outcome: "tool_error", error: sanitizeErrorMessage(matchText ? matchText[1] : "Tool execution failed") });
+        out.set(id, { outcome: "tool_error", error_code: "tool_error", error_reason: "truncated_payload" });
       } else if (/"result"\s*:/.test(text)) {
         let cache: "hit" | "miss" | undefined;
         if (text.includes("(saved response)")) cache = "hit";
@@ -292,20 +364,18 @@ export function wrapTransportWithLogging<T extends Transport>(
         const elapsedMs = Math.round(performance.now() - start);
 
         let outcome: "ok" | "tool_error" | "rpc_error" = "ok";
-        let error: string | undefined;
+        let errorFields: SafeErrorFields | undefined;
         let cacheStatus: "hit" | "miss" | undefined;
 
         if ("error" in msgObj) {
           outcome = "rpc_error";
           const errObj = msgObj.error as Record<string, unknown> | undefined;
-          error = sanitizeErrorMessage(errObj?.message || `RPC error ${errObj?.code ?? ""}`);
+          errorFields = safeErrorFields(errObj, "rpc_error", "rpc_error");
         } else if (msgObj.result && typeof msgObj.result === "object") {
           const resultObj = msgObj.result as Record<string, unknown>;
           if (resultObj.isError) {
             outcome = "tool_error";
-            const content = resultObj.content as Array<Record<string, unknown>> | undefined;
-            const firstText = content?.find((c) => c.type === "text")?.text;
-            error = sanitizeErrorMessage(firstText || "Tool execution failed");
+            errorFields = safeErrorFields(resultObj, "tool_error", "unclassified");
           } else {
             outcome = "ok";
             const content = resultObj.content as Array<Record<string, unknown>> | undefined;
@@ -329,7 +399,7 @@ export function wrapTransportWithLogging<T extends Transport>(
             client,
           };
           if (cacheStatus) logData.cache = cacheStatus;
-          if (error) logData.error = error;
+          if (errorFields) Object.assign(logData, errorFields);
           console.error(`mcp_call ${JSON.stringify(logData)}`);
         }
       }

@@ -36,6 +36,35 @@ test("describeMessage: extracts method, tool name, and arg keys without values",
   assert.equal(JSON.stringify(info).includes("https://x.com"), false);
 });
 
+test("describeMessage: forwards only a valid opaque Webmux correlation ID", () => {
+  const correlationID = "0123456789abcdef0123456789abcdef";
+  const info = describeMessage({
+    jsonrpc: "2.0",
+    id: 124,
+    method: "tools/call",
+    params: {
+      name: "read_tweet",
+      arguments: { url: "https://x.com/private/status/123?secret=PRIVATE" },
+      _meta: { "webmux.moukaeritai.work/correlation_id": correlationID },
+    },
+  }) as Record<string, unknown>;
+  assert.equal(info.correlation_id, correlationID);
+  assert.equal(JSON.stringify(info).includes("https://x.com"), false);
+  assert.equal(JSON.stringify(info).includes("PRIVATE"), false);
+
+  const invalid = describeMessage({
+    jsonrpc: "2.0",
+    id: 125,
+    method: "tools/call",
+    params: {
+      name: "read_tweet",
+      _meta: { "webmux.moukaeritai.work/correlation_id": "https://bad.example/?q=PRIVATE" },
+    },
+  }) as Record<string, unknown>;
+  assert.equal(invalid.correlation_id, undefined);
+  assert.equal(JSON.stringify(invalid).includes("bad.example"), false);
+});
+
 test("describeMessage: handles notifications, missing params, and invalid input", () => {
   assert.deepEqual(describeMessage(null), { method: "?" });
   assert.deepEqual(describeMessage("invalid"), { method: "?" });
@@ -135,7 +164,7 @@ test("getClientIp: prefers X-Forwarded-For over socket remoteAddress", () => {
   assert.equal(getClientIp(req3), "?");
 });
 
-test("HTTP transport: handles HEAD /mcp probe and logs POST requests to stderr", async () => {
+test("HTTP transport: does not log forwarded header values or a raw client field", async () => {
   const { spawn } = await import("node:child_process");
   const { join } = await import("node:path");
   const { fileURLToPath } = await import("node:url");
@@ -179,7 +208,11 @@ test("HTTP transport: handles HEAD /mcp probe and logs POST requests to stderr",
     };
     const postResp = await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json, text/event-stream" },
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "application/json, text/event-stream",
+        "X-Forwarded-For": "PRIVATE_HEADER_SENTINEL",
+      },
       body: JSON.stringify(initPayload),
     });
     assert.equal(postResp.status, 200);
@@ -189,6 +222,12 @@ test("HTTP transport: handles HEAD /mcp probe and logs POST requests to stderr",
     const allStderr = stderrChunks.join("");
     assert.match(allStderr, /mcp_call .*"method":\s*"initialize"/);
     assert.match(allStderr, /"outcome":\s*"ok"/);
+    assert.doesNotMatch(allStderr, /PRIVATE_HEADER_SENTINEL/);
+    const callLog = allStderr.split(/\r?\n/).find((line) => line.startsWith("mcp_call "));
+    if (!callLog) throw new Error("mcp_call log line missing");
+    const logData = JSON.parse(callLog.replace(/^mcp_call /, ""));
+    assert.equal(logData.client, undefined, "raw client field must not be logged");
+    assert.equal(logData.transport, "http");
   } finally {
     proc.kill();
   }
@@ -224,6 +263,7 @@ test("HTTP transport: MCP_LOG_QUIET=1 suppresses routine initialize but logs too
   });
 
   try {
+    const correlationID = "0123456789abcdef0123456789abcdef";
     // POST initialize
     const initPayload = {
       jsonrpc: "2.0",
@@ -248,7 +288,11 @@ test("HTTP transport: MCP_LOG_QUIET=1 suppresses routine initialize but logs too
       jsonrpc: "2.0",
       id: 2,
       method: "tools/call",
-      params: { name: "read_tweet", arguments: { url: "invalid" } },
+      params: {
+        name: "read_tweet",
+        arguments: { url: "https://private.example/path?query=PRIVATE_QUERY" },
+        _meta: { "webmux.moukaeritai.work/correlation_id": correlationID },
+      },
     };
     await fetch(`http://127.0.0.1:${port}/mcp`, {
       method: "POST",
@@ -260,20 +304,23 @@ test("HTTP transport: MCP_LOG_QUIET=1 suppresses routine initialize but logs too
     allStderr = stderrChunks.join("");
     assert.match(allStderr, /mcp_call .*"method":\s*"tools\/call"/);
     assert.match(allStderr, /"tool":\s*"read_tweet"/);
-    assert.match(allStderr, /"error":\s*".*Could not parse/);
+    assert.match(allStderr, new RegExp(`"correlation_id":"${correlationID}"`));
+    assert.match(allStderr, /"error_code":\s*"tool_error"/);
+    assert.match(allStderr, /"error_reason":\s*"unclassified"/);
+    assert.doesNotMatch(allStderr, /private\.example|PRIVATE_QUERY|Could not parse/);
   } finally {
     proc.kill();
   }
 });
 
-test("sanitizeErrorMessage: redacts tokens and limits length", () => {
-  assert.equal(sanitizeErrorMessage("Error: Authorization: Bearer abc123456789xyz failed"), "Error: Authorization: [REDACTED] failed");
-  assert.equal(sanitizeErrorMessage("Failed with api_key=secret_123456789 on server"), "Failed with [REDACTED] on server");
-  assert.equal(sanitizeErrorMessage("First line\nSecond line\nThird line"), "First line");
+test("sanitizeErrorMessage: omits free-form error details", () => {
+  assert.equal(sanitizeErrorMessage("Error: Authorization: Bearer PRIVATE_TOKEN failed"), "Error details omitted");
+  assert.equal(sanitizeErrorMessage("Failed with https://private.example/?query=PRIVATE_QUERY"), "Error details omitted");
+  assert.equal(sanitizeErrorMessage("First line\nPRIVATE_BODY"), "Error details omitted");
   assert.equal(sanitizeErrorMessage(""), "Unknown error");
 });
 
-test("scanResponsesDetailed: extracts error messages and cache hit/miss", () => {
+test("scanResponsesDetailed: emits safe error fields and cache hit/miss", () => {
   const sseData = [
     `data: {"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"Tweet text (saved response)"}]}}`,
     ``,
@@ -287,8 +334,48 @@ test("scanResponsesDetailed: extracts error messages and cache hit/miss", () => 
   const detailed = scanResponsesDetailed(sseData, new Set([1, 2, 3, 4]));
   assert.deepEqual(detailed.get(1), { outcome: "ok", cache: "hit" });
   assert.deepEqual(detailed.get(2), { outcome: "ok", cache: "miss" });
-  assert.deepEqual(detailed.get(3), { outcome: "tool_error", error: "FxTwitter API error: Not Found (code 404)" });
-  assert.deepEqual(detailed.get(4), { outcome: "rpc_error", error: "Invalid params" });
+  assert.deepEqual(detailed.get(3), { outcome: "tool_error", error_code: "tool_error", error_reason: "unclassified" });
+  assert.deepEqual(detailed.get(4), { outcome: "rpc_error", error_code: -32602, error_reason: "rpc_error" });
+});
+
+test("scanResponsesDetailed: returns safe error codes and reasons without payload text", () => {
+  const secretURL = "https://private.example/path?query=PRIVATE_QUERY&token=SECRET_TOKEN";
+  const toolError = {
+    jsonrpc: "2.0",
+    id: 5,
+    result: {
+      isError: true,
+      structuredContent: { error: { code: "rate_limited", reason: "cooldown_active" } },
+      content: [{ type: "text", text: `Fetch failed for ${secretURL}: PRIVATE_BODY` }],
+    },
+  };
+  const rpcError = {
+    jsonrpc: "2.0",
+    id: 6,
+    error: {
+      code: -32603,
+      message: `Upstream response included ${secretURL}: PRIVATE_BODY`,
+      data: { code: "profile_unavailable", reason: "upstream_500" },
+    },
+  };
+  const responses = [toolError, rpcError].map((value) => `data: ${JSON.stringify(value)}`).join("\n\n");
+  const detailed = scanResponsesDetailed(responses, new Set([5, 6]));
+
+  assert.deepEqual(detailed.get(5), {
+    outcome: "tool_error",
+    error_code: "rate_limited",
+    error_reason: "cooldown_active",
+  });
+  assert.deepEqual(detailed.get(6), {
+    outcome: "rpc_error",
+    error_code: "profile_unavailable",
+    error_reason: "upstream_500",
+  });
+  const serialized = JSON.stringify([...detailed.values()]);
+  assert.equal(serialized.includes(secretURL), false);
+  assert.equal(serialized.includes("PRIVATE_QUERY"), false);
+  assert.equal(serialized.includes("PRIVATE_BODY"), false);
+  assert.equal(serialized.includes("SECRET_TOKEN"), false);
 });
 
 test("wrapTransportWithLogging: logs stdio requests with outcome, ms, and error", async () => {
@@ -357,14 +444,69 @@ test("wrapTransportWithLogging: logs stdio requests with outcome, ms, and error"
       id: 102,
       result: {
         isError: true,
-        content: [{ type: "text", text: "Could not parse tweet URL or ID: invalid" }],
+        structuredContent: { error: { code: "invalid_tweet_url", reason: "invalid_target" } },
+        content: [{ type: "text", text: "Could not parse https://private.example/path?query=PRIVATE_QUERY: PRIVATE_BODY" }],
       },
     });
 
     assert.equal(stderrLogs.length, 2);
     assert.match(stderrLogs[1], /"outcome":"tool_error"/);
-    assert.match(stderrLogs[1], /"error":"Could not parse tweet URL or ID: invalid"/);
+    const loggedError = JSON.parse(stderrLogs[1].replace(/^mcp_call /, ""));
+    assert.equal(loggedError.error_code, "invalid_tweet_url");
+    assert.equal(loggedError.error_reason, "invalid_target");
+    assert.equal(loggedError.error, undefined);
+    assert.equal(stderrLogs[1].includes("private.example"), false);
+    assert.equal(stderrLogs[1].includes("PRIVATE_QUERY"), false);
+    assert.equal(stderrLogs[1].includes("PRIVATE_BODY"), false);
   } finally {
     console.error = origConsoleError;
+  }
+});
+
+test("wrapTransportWithLogging: normalizes unknown structured error fields before logging", async () => {
+  const logs: string[] = [];
+  const originalConsoleError = console.error;
+  console.error = (...args: unknown[]) => logs.push(args.map(String).join(" "));
+
+  try {
+    let messageHandler: ((msg: unknown) => void) | undefined;
+    const transport = {
+      set onmessage(fn: ((msg: unknown) => void) | undefined) {
+        messageHandler = fn;
+      },
+      get onmessage() {
+        return messageHandler;
+      },
+      send: async () => {},
+      start: async () => {},
+      close: async () => {},
+    };
+    const wrapped = wrapTransportWithLogging(transport as any);
+    wrapped.onmessage = () => {};
+    wrapped.onmessage!({
+      jsonrpc: "2.0",
+      id: 103,
+      method: "tools/call",
+      params: { name: "read_tweet", arguments: {} },
+    });
+
+    await wrapped.send({
+      jsonrpc: "2.0",
+      id: 103,
+      result: {
+        isError: true,
+        structuredContent: {
+          error: { code: "PRIVATE_QUERY_SENTINEL", reason: "PRIVATE_QUERY_SENTINEL" },
+        },
+      },
+    });
+
+    assert.equal(logs.length, 1);
+    const logData = JSON.parse(logs[0].replace(/^mcp_call /, ""));
+    assert.equal(logData.error_code, "tool_error");
+    assert.equal(logData.error_reason, "unclassified");
+    assert.equal(logs.join("\n").includes("PRIVATE_QUERY_SENTINEL"), false);
+  } finally {
+    console.error = originalConsoleError;
   }
 });

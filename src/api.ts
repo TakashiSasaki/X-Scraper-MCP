@@ -30,7 +30,7 @@ export class FxTwitterClient {
       const ms = Math.round(performance.now() - start);
       if (!response.ok) {
         console.error(
-          `upstream_api_error ${JSON.stringify({ endpoint: path, status: response.status, statusText: response.statusText, ms })}`
+          `upstream_api_error ${JSON.stringify({ backend: "fxtwitter", error_code: "upstream_http_error", error_reason: "http_status", status: response.status, ms })}`
         );
         throw new Error(`FxTwitter API returned ${response.status}: ${response.statusText}`);
       }
@@ -38,9 +38,9 @@ export class FxTwitterClient {
     } catch (err: unknown) {
       const ms = Math.round(performance.now() - start);
       if (!String(err).includes("FxTwitter API returned")) {
-        const errMsg = err instanceof Error ? err.message : String(err);
+        const timeout = err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
         console.error(
-          `upstream_api_error ${JSON.stringify({ endpoint: path, error: errMsg, ms })}`
+          `upstream_api_error ${JSON.stringify({ backend: "fxtwitter", error_code: timeout ? "upstream_timeout" : "upstream_transport_error", error_reason: timeout ? "deadline_exceeded" : "request_failed", ms })}`
         );
       }
       throw err;
