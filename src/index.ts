@@ -6,7 +6,8 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 import { createServer as createHttpServer } from "node:http";
 import { z } from "zod";
 import { mkdir, writeFile, readFile, access } from "node:fs/promises";
-import { join, extname, dirname, basename } from "node:path";
+import { isAbsolute, join, extname, dirname, basename, relative, resolve, sep } from "node:path";
+import { homedir } from "node:os";
 import { createRequire } from "node:module";
 import Tesseract from "tesseract.js";
 
@@ -24,15 +25,31 @@ if (process.argv.includes("--version") || process.argv.includes("-v")) {
   console.log(VERSION);
   process.exit(0);
 }
-function getTesseractWorkerOptions(): { workerPath?: string } {
+function getTesseractWorkerOptions(): { workerPath?: string; cachePath: string } {
+  const xdgCacheHome = process.env.XDG_CACHE_HOME?.trim();
+  const explicitCachePath = process.env.X_SCRAPER_OCR_CACHE_DIR?.trim();
+  if (explicitCachePath && !isAbsolute(explicitCachePath)) {
+    throw new Error("X_SCRAPER_OCR_CACHE_DIR must be an absolute path");
+  }
+  if (!explicitCachePath && xdgCacheHome && !isAbsolute(xdgCacheHome)) {
+    throw new Error("XDG_CACHE_HOME must be an absolute path");
+  }
+  const cacheRoot = xdgCacheHome || join(homedir(), ".cache");
+  const cachePath = resolve(explicitCachePath || join(cacheRoot, "x-scraper-mcp", "tesseract"));
+  const relativeCachePath = relative(resolve(process.cwd()), cachePath);
+  const cacheInsideApp = relativeCachePath === ""
+    || (relativeCachePath !== ".." && !relativeCachePath.startsWith(`..${sep}`) && !isAbsolute(relativeCachePath));
+  if (cacheInsideApp) {
+    throw new Error("Tesseract OCR cache must be outside the application release directory");
+  }
   try {
     const entryFile = process.argv[1] || join(process.cwd(), "package.json");
     const req = createRequire(entryFile);
     const tessPkg = req.resolve("tesseract.js");
     const workerPath = join(dirname(tessPkg), "worker-script", "node", "index.js");
-    return { workerPath };
+    return { workerPath, cachePath };
   } catch {
-    return {};
+    return { cachePath };
   }
 }
 
@@ -1765,7 +1782,7 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
       .optional()
       .default("eng")
       .describe(
-        "Tesseract language code (default: eng). Examples: eng, fra, deu, spa, chi_sim, jpn"
+        "Tesseract language code (default: eng). Examples: eng, jpn, eng+jpn, fra, deu, spa, chi_sim"
       ),
     include_image: z
       .boolean()
@@ -1885,9 +1902,11 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
         }
       }
 
+      const tesseractOptions = getTesseractWorkerOptions();
+      await mkdir(tesseractOptions.cachePath, { recursive: true, mode: 0o700 });
       const {
         data: { text, confidence },
-      } = await Tesseract.recognize(imageInput, lang, getTesseractWorkerOptions());
+      } = await Tesseract.recognize(imageInput, lang, tesseractOptions);
 
       const trimmedText = text.trim();
 
@@ -1938,7 +1957,7 @@ Note: For complex charts, heatmaps, or rotated axis labels (e.g. 90-degree rotat
       if (lowConfidence) {
         lines.push("");
         lines.push(
-          `> **Low OCR Confidence (${confidence.toFixed(1)}%):** Dense UI screenshots or small text may be misread. Try \`lang="jpn+eng"\` (or \`"eng"\`) and inspect the attached inline image directly (\`include_image=true\`).`
+          `> **Low OCR Confidence (${confidence.toFixed(1)}%):** Dense UI screenshots or small text may be misread. Try \`lang="eng+jpn"\` (or \`"jpn"\` for Japanese-only text) and inspect the attached inline image directly (\`include_image=true\`).`
         );
       }
       lines.push("");

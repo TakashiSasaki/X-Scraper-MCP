@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,12 +23,23 @@ for (const artifact of ["index.js", "index.cjs"]) {
     writeFileSync(requestsPath, "");
     const requests = () => readFileSync(requestsPath, "utf8").trim().split("\n").filter(Boolean);
     const apiRequests = () => requests().filter(url => url.includes("api.fxtwitter.com"));
-    const open = async () => {
+    const serverCwd = join(dir, "app");
+    mkdirSync(serverCwd, { recursive: true });
+    const baseEnv = {
+      PATH: process.env.PATH!,
+      HOME: join(dir, "home"),
+      XDG_CACHE_HOME: join(dir, "xdg-cache"),
+      X_SCRAPER_CACHE_DB: join(dir, "responses.sqlite3"),
+      X_SCRAPER_TEST_FEED: feedPath,
+      X_SCRAPER_TEST_REQUESTS: requestsPath,
+    };
+    const open = async (envOverrides: Record<string, string> = {}) => {
       const client = new Client({ name: "cache-regression", version: "1.0.0" });
       const transport = new StdioClientTransport({
         command: process.execPath,
         args: ["--import", join(root, "test/fixtures/upstream.mjs"), join(root, "dist", artifact)],
-        env: { PATH: process.env.PATH!, X_SCRAPER_CACHE_DB: join(dir, "responses.sqlite3"), X_SCRAPER_TEST_FEED: feedPath, X_SCRAPER_TEST_REQUESTS: requestsPath },
+        env: { ...baseEnv, ...envOverrides },
+        cwd: serverCwd,
         stderr: "pipe",
       });
       await client.connect(transport);
@@ -156,12 +167,46 @@ for (const artifact of ["index.js", "index.cjs"]) {
     assert.equal(resOcrBadFile.isError, true);
     assert.match((resOcrBadFile.content[0] as any).text, /Could not read file/);
 
-    // analyze_media with valid photo returns inline image block
-    const resOcrValid = await client.callTool({ name: "analyze_media", arguments: { image: "12", photo_index: 0 } });
-    assert.equal(resOcrValid.content.length, 2);
-    assert.equal(resOcrValid.content[0].type, "text");
-    assert.equal(resOcrValid.content[1].type, "image");
-    assert.equal((resOcrValid.content[1] as any).mimeType, "image/png");
+    // index.js is the shipped entrypoint; its test fixture supplies deterministic OCR.
+    // The legacy bundle is separately checked for catalog/version parity.
+    if (artifact === "index.js") {
+      const ocrCachePath = join(dir, "xdg-cache", "x-scraper-mcp", "tesseract");
+      const resOcrValid = await client.callTool({ name: "analyze_media", arguments: { image: "12", photo_index: 0, lang: "eng+jpn" } });
+      assert.equal(Boolean(resOcrValid.isError), false);
+      assert.equal(resOcrValid.content.length, 2);
+      assert.equal(resOcrValid.content[0].type, "text");
+      assert.match((resOcrValid.content[0] as any).text, /fixture OCR output/);
+      assert.equal(resOcrValid.content[1].type, "image");
+      assert.equal((resOcrValid.content[1] as any).mimeType, "image/png");
+      assert.equal((resOcrValid.structuredContent as any).lang, "eng+jpn");
+      assert.ok(existsSync(ocrCachePath));
+      assert.ok(requests().includes(`OCR eng+jpn ${ocrCachePath}`));
+
+      for (const [label, cacheEnv, cacheValue, unsafePath] of [
+        ["relative-xdg", "XDG_CACHE_HOME", "relative-cache", join(serverCwd, "relative-cache")],
+        ["in-release-xdg", "XDG_CACHE_HOME", join(serverCwd, "in-release-xdg"), join(serverCwd, "in-release-xdg")],
+        ["relative-override", "X_SCRAPER_OCR_CACHE_DIR", "relative-cache", join(serverCwd, "relative-cache")],
+        ["in-release-override", "X_SCRAPER_OCR_CACHE_DIR", join(serverCwd, "in-release-override"), join(serverCwd, "in-release-override")],
+      ]) {
+        const isolatedRequests = join(dir, `${label}-requests.txt`);
+        writeFileSync(isolatedRequests, "");
+        const invalidCacheClient = await open({
+          [cacheEnv]: cacheValue,
+          X_SCRAPER_CACHE_DB: join(dir, `${label}.sqlite3`),
+          X_SCRAPER_TEST_REQUESTS: isolatedRequests,
+        });
+        try {
+          const invalidCacheResult = await invalidCacheClient.callTool({ name: "analyze_media", arguments: { image: "12", photo_index: 0, lang: "eng+jpn" } });
+          assert.equal(Boolean(invalidCacheResult.isError), true);
+          const errorText = (invalidCacheResult.content as Array<{ type: string; text?: string }>).filter((item) => item.type === "text").map((item) => item.text ?? "").join("\n");
+          assert.match(errorText, /XDG_CACHE_HOME.*absolute|X_SCRAPER_OCR_CACHE_DIR.*absolute|Tesseract OCR cache must be outside/i);
+          assert.equal(existsSync(unsafePath), false);
+          assert.doesNotMatch(readFileSync(isolatedRequests, "utf8"), /^OCR /m);
+        } finally {
+          await invalidCacheClient.close();
+        }
+      }
+    }
     // New tools: read_user_timeline, read_conversation, read_trends
     const resTimeline = await client.callTool({ name: "read_user_timeline", arguments: { user: "alice", count: 5 } });
     assert.match((resTimeline.content[0] as any).text, /Timeline for @alice/);
@@ -239,9 +284,12 @@ for (const artifact of ["index.js", "index.cjs"]) {
     const resConvEmptyPrimary = await client.callTool({ name: "read_conversation", arguments: { url: "", tweet_id: "10" } });
     assert.equal(Boolean(resConvEmptyPrimary.isError), false);
 
-    // OCR alias
-    const resOcrAlias = await client.callTool({ name: "analyze_media", arguments: { image_url: "12", photo_index: 0 } });
-    assert.equal(Boolean(resOcrAlias.isError), false);
+    // OCR alias success is covered on the shipped entrypoint with fixture OCR.
+    if (artifact === "index.js") {
+      const resOcrAlias = await client.callTool({ name: "analyze_media", arguments: { image_url: "12", photo_index: 0, lang: "eng+jpn" } });
+      assert.equal(Boolean(resOcrAlias.isError), false);
+      assert.equal((resOcrAlias.structuredContent as any).lang, "eng+jpn");
+    }
 
     // Direct media download
     const resDirectMedia = await client.callTool({ name: "download_media", arguments: { url: "https://pbs.twimg.com/media/photo1.jpg", output_dir: join(dir, "media") } });

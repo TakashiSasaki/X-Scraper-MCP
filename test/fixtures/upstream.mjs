@@ -1,7 +1,15 @@
 // Child-process-only fixture: no request can escape to the network.
 import { appendFileSync, readFileSync } from "node:fs";
+import Tesseract from "tesseract.js";
 
 const DUMMY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+
+Tesseract.recognize = async (_image, langs, options) => {
+  if (process.env.X_SCRAPER_TEST_REQUESTS) {
+    appendFileSync(process.env.X_SCRAPER_TEST_REQUESTS, `OCR ${langs} ${options?.cachePath ?? ""}\n`);
+  }
+  return { data: { text: "fixture OCR output", confidence: 99 } };
+};
 
 globalThis.fetch = async (input) => {
   const url = new URL(String(input));
